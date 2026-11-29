@@ -221,15 +221,36 @@ public sealed class Community(AppSettings settings)
     // ------------------------------------------------------------------ sharing
 
     /// <summary>
+    /// The files a skin's layers draw (its //! layer lines), read from the skin's own folder to go along when it is
+    /// shared. Missing names the first one that isn't there (nothing is sent then).
+    /// </summary>
+    public static (List<(string Name, byte[] Data)> Files, string? Missing) LayerFiles(SkinInfo skin)
+    {
+        var files = new List<(string Name, byte[] Data)>();
+        var folder = SkinLibrary.AssetFolder(skin.File);
+        foreach (var name in (skin.Features?.Layers ?? []).Select(l => l.File).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var path = Path.Combine(folder, name);
+            if (!File.Exists(path)) return (files, name);
+            files.Add((Path.GetFileName(name), File.ReadAllBytes(path)));
+        }
+        return (files, null);
+    }
+
+    /// <summary>The gallery's limits for a skin's layer files: how many, and their size together.</summary>
+    public const int LayerFilesMax = 8;
+    public const long LayerBytesMax = 16L * 1024 * 1024;
+
+    /// <summary>
     /// Uploads a skin or a preset to the gallery as a draft. The server scans it as it always did, keeps it for a day
     /// and answers with a page of its own: the person finishes there in the browser, signed in with their Google account,
     /// and only then does the look wait for review. So nothing is shared under a name typed into the app any more; the
     /// nickname, if one was set before, still goes along for the page to offer while the site has no accounts.
     /// </summary>
     public async Task<SubmitResult> SubmitAsync(string fileName, byte[] file, string name, string description, string category,
-        byte[]? previewPng, byte[]? clipMp4, CancellationToken ct)
+        byte[]? previewPng, byte[]? clipMp4, CancellationToken ct, IReadOnlyList<(string Name, byte[] Data)>? layers = null)
     {
-        using var http = Client(TimeSpan.FromSeconds(60));
+        using var http = Client(TimeSpan.FromSeconds(layers is { Count: > 0 } ? 180 : 60));
         using var form = new MultipartFormDataContent
         {
             { new StringContent(name), "name" },
@@ -242,6 +263,8 @@ public sealed class Community(AppSettings settings)
         if (previewPng != null) form.Add(new ByteArrayContent(previewPng), "preview", "preview.png");
         // The animated preview (since 1.8.6): the gallery shows it on the look's card; the server checks and cleans it.
         if (clipMp4 != null) form.Add(new ByteArrayContent(clipMp4), "clip", "clip.mp4");
+        // A skin's layer files (since 2.0.3), one part each: the server scans them and checks them against its layer lines.
+        foreach (var (layerName, data) in layers ?? []) form.Add(new ByteArrayContent(data), "assets", layerName);
         try
         {
             using var response = await http.PostAsync($"{Server}/api/v1/drafts", form, ct);

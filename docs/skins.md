@@ -165,7 +165,12 @@ dòng đầu); dòng trên nằm dưới, dòng dưới đè lên. File đặt t
   `uv`. Dùng để đổ bóng của layer lên cảnh, làm phản chiếu, hay quầng sáng quanh nó.
 - Layer vẽ bằng Skia trên CPU mỗi khung một lần cho cả thanh lẫn headroom: một Lottie vài trăm hình mất dưới 1 ms.
   Skin có layer trên kho (như Girl on Cloud) được MusicBar 2.0.2 trở lên tải kèm file của nó, kiểm tra SHA-256 từng
-  file. Gửi skin lên kho thì hiện vẫn chỉ nhận một file `.hlsl`, chưa nhận file layer.
+  file.
+- **Gửi skin có layer lên kho:** từ app (2.0.3 trở lên) thì nút Chia sẻ tự gửi kèm các file mà dòng `//! layer` gọi
+  tới, lấy trong thư mục của skin; trên web thì chọn thêm chúng ở ô *File hình động của skin*. Tên file phải đúng như
+  trong dòng `//! layer` (chữ hoa thường không sao). Thiếu file nào là kho không nhận, file thừa bị bỏ ra. Mỗi file
+  qua máy quét: Lottie phải là Lottie thật, `.lottie` chỉ chứa animation và ảnh, SVG không có script, handler hay
+  link ra ngoài, ảnh kiểm theo phần đầu file. Tối đa 8 file, mỗi file 8 MB, tổng 16 MB.
 
 ## Mẹo cho đẹp
 

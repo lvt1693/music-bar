@@ -448,10 +448,23 @@ public partial class SettingsWindow
         byte[] file;
         string fileName, category;
         byte[]? picture = null, clip = null;
+        List<(string Name, byte[] Data)>? layers = null;
         if (choice.Skin is { } skin)
         {
             file = await File.ReadAllBytesAsync(Path.Combine(SkinLibrary.Folder, skin.File));
             fileName = skin.File;
+            // A skin with layers goes with their files (Lottie, SVG, pictures from its own folder), or not at all.
+            if (skin.Features?.HasLayers == true)
+            {
+                var (found, missing) = Community.LayerFiles(skin);
+                if (missing != null) { ShowShare(Loc.T("Set_Gal_LayerMissing", missing), false); return; }
+                if (found.Count > Community.LayerFilesMax || found.Sum(l => (long)l.Data.Length) > Community.LayerBytesMax)
+                {
+                    ShowShare(Loc.T("Set_Gal_LayersTooBig"), false);
+                    return;
+                }
+                layers = found;
+            }
             category = skin.Visualizer ? "visualizer" : "progress";
             ShareButton.IsEnabled = false;
             ShowShare(Loc.T("Set_Gal_Preparing"), true);
@@ -474,7 +487,7 @@ public partial class SettingsWindow
 
         ShareButton.IsEnabled = false;
         ShowShare(Loc.T("Set_Gal_Sending"), true);
-        var result = await Hub.SubmitAsync(fileName, file, name, about, category, picture, clip, CancellationToken.None);
+        var result = await Hub.SubmitAsync(fileName, file, name, about, category, picture, clip, CancellationToken.None, layers);
         ShareButton.IsEnabled = true;
         if (result is { Ok: true, FinishUrl: { } page })
         {

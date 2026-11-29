@@ -56,6 +56,10 @@ public static partial class Strings
         d.Add("Set_Gal_FinishAgain", ("Open the page again", "Mở lại trang đó"));
         d.Add("Set_Gal_TooMany", ("That's a lot of sharing: try again in a while.", "Bạn gửi hơi nhiều rồi, lát nữa gửi tiếp nhé."));
         d.Add("Set_Gal_Refused", ("The gallery didn't take it:", "Kho chưa nhận:"));
+        d.Add("Set_Gal_LayerMissing", ("This skin's animation file “{0}” isn't in its folder (Skins\\<skin name>\\), so it can't go to the gallery yet.",
+            "Không thấy file hình động “{0}” của skin trong thư mục của nó (Skins\\<tên skin>\\), nên chưa gửi được."));
+        d.Add("Set_Gal_LayersTooBig", ("Too many or too big: the gallery takes up to 8 animation files, 16 MB together.",
+            "File hình động nhiều hoặc nặng quá: kho nhận tối đa 8 file, tổng 16 MB."));
         d.Add("Set_Ad_Label", ("Sponsored", "Tài trợ"));
         d.Add("Set_Page_Lyrics", ("Lyrics", "Lời bài hát"));
         d.Add("Set_Page_About", ("About", "Giới thiệu"));

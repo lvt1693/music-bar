@@ -4,14 +4,19 @@
 
 The taskbar has sat still for thirty years. Let it sing.
 
-**Download:** [installer](https://github.com/lvt1693/music-bar/releases/latest/download/MusicBar-2.0.2-Setup.exe)
-or [portable zip](https://github.com/lvt1693/music-bar/releases/latest/download/MusicBar-2.0.2-portable.zip)
+**Download:** [installer](https://github.com/lvt1693/music-bar/releases/latest/download/MusicBar-2.0.3-Setup.exe)
+or [portable zip](https://github.com/lvt1693/music-bar/releases/latest/download/MusicBar-2.0.3-portable.zip)
 (Windows 10 2004 or later, or Windows 11, 64-bit; no .NET to install).
 
 **Website:** [musicbar.truclv.com](https://musicbar.truclv.com), with the community **gallery**
 (skins, visualizers, LED strips) to download from or share yours.
 
 **What's new**
+
+**2.0.3** · 30 Nov 2026
+- [x] Share skins with animations to the gallery from the app; their files go along
+- [x] The website takes skins with animations too
+- [x] The gallery checks every Lottie, SVG and picture file before taking it
 
 **2.0.2** · 29 Nov 2026
 - [x] Girl on Cloud in the gallery: a girl on a broom flies along with the song, the sky turns day to night, sun to rain
@@ -22,11 +27,6 @@ or [portable zip](https://github.com/lvt1693/music-bar/releases/latest/download/
 - [x] Skins can carry Lottie, SVG and picture layers, even as the progress bar
 - [x] A new installer; uninstalling asks whether to delete your settings too
 - [x] No more sudden exits while music plays
-
-**2.0.0** · 26 Nov 2026
-- [x] Skins spill off the taskbar, 6 new skins in the gallery
-- [x] The year in music counts only music, 30+ new titles
-- [x] Skin engine 2.0: the previous frame, the cover art, bloom
 
 Older versions are in the [CHANGELOG](CHANGELOG.md) (in Vietnamese; each
 [release](https://github.com/lvt1693/music-bar/releases) on GitHub ends with a paragraph in English).
@@ -203,7 +203,7 @@ Classic only can be picked too.
 
 ## Install
 
-- **Installer** (`MusicBar-2.0.2-Setup.exe`): installs for your account only, in
+- **Installer** (`MusicBar-2.0.3-Setup.exe`): installs for your account only, in
   `%LOCALAPPDATA%\Programs\MusicBar` (change it under *Choose folder and shortcuts*), no admin prompt,
   with a Start menu entry (and a desktop shortcut if you like), and uninstalls from Settings → Apps,
   with a box to also delete your settings and downloaded skins. Before installing over it or uninstalling, MusicBar is asked to quit, so
@@ -215,7 +215,7 @@ Classic only can be picked too.
   (then your choice stays). A normal exit only hands back what MusicBar holds while it runs (the
   transparent taskbar, the folded tray, the light or dark mode it switched); a taskbar size or
   alignment you chose in MusicBar stays, since that was your choice.
-- **Portable** (`MusicBar-2.0.2-portable.zip`): unzip anywhere and run `MusicBar.exe`.
+- **Portable** (`MusicBar-2.0.3-portable.zip`): unzip anywhere and run `MusicBar.exe`.
 
 **Updates:** from 1.4 on, MusicBar checks for a new version every time it starts (from 1.8.2 it asks
 [musicbar.truclv.com](https://musicbar.truclv.com) first and downloads the installer from there, GitHub when the site can't be reached) (and once a day while
@@ -420,7 +420,7 @@ C++" workload) for the Windows 11 taskbar module.
 ```powershell
 dotnet build src/MusicBar/MusicBar.csproj
 dotnet run --project src/MusicBar -- --demo
-.\installer\build.ps1 -Version 2.0.2     # into artifacts\: Setup.exe (setup window + Inno Setup 6) and portable.zip
+.\installer\build.ps1 -Version 2.0.3     # into artifacts\: Setup.exe (setup window + Inno Setup 6) and portable.zip
 ```
 
 ## Inside

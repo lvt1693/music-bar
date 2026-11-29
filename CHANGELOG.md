@@ -3,6 +3,19 @@
 Mới nhất ở trên. Bản cài và bản portable của từng bản có ở trang
 [Releases](https://github.com/lvt1693/music-bar/releases).
 
+## 2.0.3 · 30/11/2026
+
+**Mới**
+
+- **Chia sẻ skin có hình động lên kho:** nút Chia sẻ trong Cài đặt giờ gửi kèm luôn các file Lottie, SVG hay ảnh mà
+  skin dùng, lấy ngay trong thư mục của skin. Thiếu file nào thì app nói rõ tên file đó và chưa gửi, để kho không
+  nhận một skin thiếu hình.
+- **Gửi skin có hình động từ trang web:** trang gửi giao diện có thêm ô *File hình động của skin*, chọn một lúc
+  nhiều file.
+- **Kho soi từng file hình động:** Lottie phải là Lottie thật, `.lottie` chỉ chứa animation và ảnh, SVG không được có
+  script hay link ra ngoài, ảnh kiểm theo phần đầu file. File phải khớp với các dòng `//! layer` của skin, file thừa
+  bị bỏ ra; tối đa 8 file, mỗi file 8 MB, tổng 16 MB.
+
 ## 2.0.2 · 29/11/2026
 
 **Mới**
