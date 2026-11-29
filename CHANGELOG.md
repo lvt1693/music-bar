@@ -3,6 +3,17 @@
 Mới nhất ở trên. Bản cài và bản portable của từng bản có ở trang
 [Releases](https://github.com/lvt1693/music-bar/releases).
 
+## 2.0.2 · 29/11/2026
+
+**Mới**
+
+- **Girl on Cloud trên kho:** cô bé cưỡi chổi bay ngang biển mây theo bài hát, đầu bài ở mép trái, hết bài tới mép
+  phải, lượn sau những cụm mây vươn lên khỏi taskbar. Trời tự xoay vòng, bình minh hồng, trưa trong veo, hoàng hôn rồi
+  đêm trăng sao; thỉnh thoảng mây kéo tới, mưa rơi, tạnh thì cầu vồng hiện.
+- **Skin trên kho kèm được hình động:** bấm Áp dụng là MusicBar tải cả skin lẫn hình động Lottie, SVG hay ảnh đi kèm,
+  kiểm tra mã SHA-256 từng file. Bản 2.0.1 trở về trước không thấy những skin này trong kho; tải bằng trình duyệt thì
+  có gói zip để nhập tay.
+
 ## 2.0.1 · 27/11/2026
 
 **Mới**

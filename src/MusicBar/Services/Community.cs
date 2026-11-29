@@ -17,10 +17,13 @@ namespace MusicBar.Services;
 /// <summary>One thing in the online gallery, as the server lists it (its links already absolute).</summary>
 public sealed record GalleryItem(int Id, string Slug, string Type, string Category, string Name, string Description,
     string Author, string Accent, string[] Colors, string Style, int Downloads, string Sha256, long Size,
-    string DownloadUrl, string? PreviewUrl, string PageUrl)
+    string DownloadUrl, string? PreviewUrl, string PageUrl, IReadOnlyList<GalleryAsset>? Assets = null)
 {
     public bool IsSkin => Type == "skin";
 }
+
+/// <summary>One of a gallery skin's layer files (a Lottie, an SVG, a picture), fetched into the skin's own folder.</summary>
+public sealed record GalleryAsset(string Name, string Sha256, long Size, string Url);
 
 /// <summary>A banner for the settings window: its picture and where a click goes (through the server, which counts it).</summary>
 public sealed record AdBanner(int Id, string Title, string Alt, string ImageUrl, string ClickUrl, int Width, int Height);
@@ -98,7 +101,42 @@ public sealed class Community(AppSettings settings)
         e.TryGetProperty("colors", out var c) && c.ValueKind == JsonValueKind.Array ? c.EnumerateArray().Select(x => x.GetString() ?? "").ToArray() : [],
         Str(e, "style"), e.TryGetProperty("downloads", out var d) ? d.GetInt32() : 0, Str(e, "sha256"),
         e.TryGetProperty("size", out var z) ? z.GetInt64() : 0, Absolute(Str(e, "download_url"))!,
-        Absolute(Str(e, "preview_url")), Absolute(Str(e, "page_url"))!);
+        Absolute(Str(e, "preview_url")), Absolute(Str(e, "page_url"))!,
+        e.TryGetProperty("assets", out var a) && a.ValueKind == JsonValueKind.Array
+            ? a.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object)
+                .Select(x => new GalleryAsset(Str(x, "name"), Str(x, "sha256"), x.TryGetProperty("size", out var s) && s.ValueKind == JsonValueKind.Number ? s.GetInt64() : 0,
+                    Absolute(Str(x, "url")) ?? ""))
+                .ToList()
+            : null);
+
+    // What a layer file may be called: the names the gallery takes (letters, digits, . _ -, a known kind).
+    static readonly System.Text.RegularExpressions.Regex AssetName = new(
+        @"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}\.(json|lottie|svg|png|jpe?g|webp|gif)$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// A gallery skin's layer files, into the folder beside it (Skins\&lt;name&gt;\), each checked against the SHA-256 the
+    /// gallery lists. Written before the skin itself, so the skin never shows up without them.
+    /// </summary>
+    async Task FetchAssetsAsync(GalleryItem item, string skinFile, CancellationToken ct)
+    {
+        if (item.Assets is not { Count: > 0 } assets) return;
+        if (assets.Count > 8) throw new InvalidDataException("too many layer files");
+        var folder = SkinLibrary.AssetFolder(skinFile);
+        Directory.CreateDirectory(folder);
+        using var http = Client(TimeSpan.FromSeconds(60));
+        foreach (var asset in assets)
+        {
+            if (!AssetName.IsMatch(asset.Name) || asset.Sha256.Length != 64 || !asset.Url.StartsWith(Server + "/", StringComparison.Ordinal))
+                throw new InvalidDataException($"the gallery lists a layer file MusicBar doesn't take: {asset.Name}");
+            var bytes = await http.GetByteArrayAsync(asset.Url, ct);
+            if (bytes.Length > 32 * 1024 * 1024) throw new InvalidDataException("layer file too large");
+            var sha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+            if (sha != asset.Sha256) throw new InvalidDataException($"{asset.Name} doesn't match the gallery's checksum");
+            await File.WriteAllBytesAsync(Path.Combine(folder, asset.Name), bytes, ct);
+        }
+        Log.Info($"Gallery skin layers fetched: {assets.Count} file(s) into {Path.GetFileName(folder)}\\");
+    }
 
     /// <summary>
     /// The item's file as text, checked against the SHA-256 the gallery lists. A preview fetch (a skin's code
@@ -150,6 +188,7 @@ public sealed class Community(AppSettings settings)
             var bytecode = await Task.Run(() => SkinLibrary.CompileKept(text, out var error) ?? throw new InvalidDataException(error ?? "the skin doesn't compile"), ct);
             Directory.CreateDirectory(SkinLibrary.Folder);
             var file = name + ".hlsl";
+            await FetchAssetsAsync(item, file, ct);
             await File.WriteAllTextAsync(Path.Combine(SkinLibrary.Folder, file), text, new UTF8Encoding(false), ct);
             Log.Info($"Gallery skin installed: {file} ({bytecode.Length} bytes of shader)");
             return file;

@@ -164,7 +164,8 @@ dòng đầu); dòng trên nằm dưới, dòng dưới đè lên. File đặt t
 - **Shader đọc layer:** `layerBack(uv)` và `layerFront(uv)` trả màu (nhân sẵn alpha) của layer tại `uv` của skin, đo như
   `uv`. Dùng để đổ bóng của layer lên cảnh, làm phản chiếu, hay quầng sáng quanh nó.
 - Layer vẽ bằng Skia trên CPU mỗi khung một lần cho cả thanh lẫn headroom: một Lottie vài trăm hình mất dưới 1 ms.
-  Kho skin trên web chưa nhận skin có layer (chỉ nhận một file `.hlsl`).
+  Skin có layer trên kho (như Girl on Cloud) được MusicBar 2.0.2 trở lên tải kèm file của nó, kiểm tra SHA-256 từng
+  file. Gửi skin lên kho thì hiện vẫn chỉ nhận một file `.hlsl`, chưa nhận file layer.
 
 ## Mẹo cho đẹp
 
