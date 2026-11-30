@@ -28,7 +28,8 @@ public sealed partial class SeekRenderer : FrameworkElement
     static readonly LinearGradientBrush Lenticular = Gradient(new Point(0, 0), new Point(3, 0),
         new[] { (Colors.White, 0.0, 0.0), (Colors.White, 0.05, 0.5), (Colors.White, 0.0, 1.0) }, GradientSpreadMethod.Repeat);
 
-    readonly Stopwatch _clock = Stopwatch.StartNew();
+    // Shared monotonic wall clock across all monitors so multi-monitor skins & shared SkinLayerCanvases stay 100% in phase.
+    static readonly Stopwatch SharedClock = Stopwatch.StartNew();
     readonly float[] _bands = new float[AudioMeter.BandCount];
     readonly float[] _wave = new float[AudioMeter.WaveCount];
     float _beat;
@@ -317,7 +318,7 @@ public sealed partial class SeekRenderer : FrameworkElement
     /// <summary>Overrides the wall clock, so frames can be rendered at exact times (video capture).</summary>
     public Func<double>? Clock { get; set; }
 
-    double Now => Clock?.Invoke() ?? _clock.Elapsed.TotalSeconds;
+    double Now => Clock?.Invoke() ?? SharedClock.Elapsed.TotalSeconds;
 
     (Color A, Color B) CurrentColors(double now)
     {
