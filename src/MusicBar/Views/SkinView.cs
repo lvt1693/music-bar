@@ -298,6 +298,51 @@ public sealed class SkinView : Border
         _pixels[o + 3] = 255;
     }
 
+    /// <summary>
+    /// Samples the rendered alpha around a client-pixel point of this view's Direct3D 11 bitmap.
+    /// Returns (avgAlpha, maxAlpha) in 0..1 across a 5x5 grid so TaskbarHeadroomWindow can fade
+    /// smoothly when the mouse hovers over dense art (e.g. a tree/character) without false triggers
+    /// on stray tiny falling petals.
+    /// </summary>
+    public unsafe (double Avg, double Max) SampleAlphaAround(int px, int py, int clientW, int clientH, int radius = 26)
+    {
+        if (_parts.Count == 0 || _parts[0].Target?.Bitmap is not { } bmp) return (0, 0);
+        int w = bmp.PixelWidth, h = bmp.PixelHeight;
+        if (w <= 0 || h <= 0 || clientW <= 0 || clientH <= 0) return (0, 0);
+        int bx = (int)Math.Round(px * (double)w / clientW);
+        int by = (int)Math.Round(py * (double)h / clientH);
+        if (bx < -radius || by < -radius || bx >= w + radius || by >= h + radius) return (0, 0);
+        int sum = 0, max = 0, count = 0;
+        int step = Math.Max(1, radius / 2);
+        bmp.Lock();
+        try
+        {
+            byte* basePtr = (byte*)bmp.BackBuffer;
+            if (basePtr == null) return (0, 0);
+            int stride = bmp.BackBufferStride;
+            for (int dy = -radius; dy <= radius; dy += step)
+            {
+                int y = by + dy;
+                if ((uint)y >= (uint)h) continue;
+                byte* row = basePtr + y * stride;
+                for (int dx = -radius; dx <= radius; dx += step)
+                {
+                    int x = bx + dx;
+                    if ((uint)x >= (uint)w) continue;
+                    int a = row[x * 4 + 3];
+                    sum += a;
+                    if (a > max) max = a;
+                    count++;
+                }
+            }
+        }
+        finally
+        {
+            bmp.Unlock();
+        }
+        return count > 0 ? (sum / (count * 255.0), max / 255.0) : (0, 0);
+    }
+
     static Brush Frozen(Brush b)
     {
         b.Freeze();

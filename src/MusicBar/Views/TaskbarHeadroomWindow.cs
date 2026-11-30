@@ -41,9 +41,22 @@ public sealed class TaskbarHeadroomWindow : Window
                 Native.WS_EX_APPWINDOW);
             CpuRendering.Set(this, SkinLibrary.IsDirect3D11(_view.Skin?.Bytecode));
         };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) return;
+            _hovered = false;
+            _fade = 1.0;
+            _lastFadeTick = 0;
+            _view.Opacity = 1.0;
+        };
     }
 
     public IntPtr Hwnd { get; private set; }
+
+    const double HoverOpacity = 0.20; // Fade out by 80% when hovering over drawn headroom art
+    bool _hovered;
+    double _fade = 1.0;
+    long _lastFadeTick;
 
     /// <summary>
     /// The skin to draw, the taskbar's thickness and the headroom's (DIPs), and whether the headroom is above the
@@ -58,5 +71,36 @@ public sealed class TaskbarHeadroomWindow : Window
     }
 
     /// <summary>One frame, from the engine that keeps the bar's clock, audio and colours.</summary>
-    public void Update(SeekRenderer engine) => _view.Update(engine);
+    public void Update(SeekRenderer engine)
+    {
+        _view.Update(engine);
+        UpdateHoverFade();
+    }
+
+    void UpdateHoverFade()
+    {
+        if (Hwnd == IntPtr.Zero) return;
+        bool overArt = false;
+        if (Native.GetCursorPos(out var pt) && Native.ScreenToClient(Hwnd, ref pt) && Native.GetClientRect(Hwnd, out var rc)
+            && rc.Width > 0 && rc.Height > 0)
+        {
+            if (pt.X >= -24 && pt.X < rc.Width + 24 && pt.Y >= -24 && pt.Y < rc.Height + 18)
+            {
+                int cy = Math.Clamp(pt.Y, 0, rc.Height - 1);
+                var (avg, max) = _view.SampleAlphaAround(pt.X, cy, rc.Width, rc.Height, radius: _hovered ? 42 : 24);
+                // Hysteresis: solid art density (avg >= 0.09) enters fade (ignoring stray falling petals);
+                // stays faded while any drawn art remains within 42px so canopy gaps never flicker.
+                overArt = _hovered ? (max >= 0.08) : (avg >= 0.09 && max >= 0.35);
+            }
+        }
+        _hovered = overArt;
+        long now = Environment.TickCount64;
+        double dt = _lastFadeTick == 0 ? 1.0 / 60 : Math.Clamp((now - _lastFadeTick) / 1000.0, 0.001, 0.25);
+        _lastFadeTick = now;
+        double target = overArt ? HoverOpacity : 1.0;
+        double speed = overArt ? 16.0 : 9.0;
+        _fade += (target - _fade) * (1.0 - Math.Exp(-dt * speed));
+        if (Math.Abs(_fade - target) < 0.003) _fade = target;
+        if (Math.Abs(_view.Opacity - _fade) > 0.002) _view.Opacity = _fade;
+    }
 }
