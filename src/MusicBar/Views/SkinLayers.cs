@@ -175,7 +175,9 @@ public sealed class SkinLayerCanvas
     public void Render(double music, double beat, bool playing, double progress)
     {
         double wall = _clock.Elapsed.TotalSeconds;
-        if (!double.IsNaN(_lastWall) && wall - _lastWall < 0.004) return;
+        // Guard across taskbar + headroom + secondary monitors in the same 60 Hz frame (~8 ms): prevents
+        // dual identical displays from redrawing & fighting over the shared canvas twice per vsync.
+        if (!double.IsNaN(_lastWall) && wall - _lastWall < 0.008) return;
         double dt = double.IsNaN(_lastWall) ? 0 : Math.Clamp(wall - _lastWall, 0, 0.25);
         _lastWall = wall;
         // Layers that hide while the music is paused fade out over half a second, and back in.
