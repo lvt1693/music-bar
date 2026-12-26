@@ -1,5 +1,7 @@
 # Tự làm skin cho MusicBar
 
+> **Bản mới, có hình chạy thật cho từng ví dụ:** [https://musicbar.truclv.com/guide/skins](https://musicbar.truclv.com/guide/skins) (tiếng Việt và English).
+
 Skin là một file `.hlsl` nhỏ: một **pixel shader** vẽ thanh dưới taskbar bằng card đồ họa, giống
 Shadertoy. MusicBar đưa vào cho skin thời gian, vị trí bài đang phát, độ to, nhịp, phổ âm, dạng sóng
 và ba màu. Skin chỉ việc trả về màu cho từng điểm ảnh.

@@ -1,5 +1,7 @@
 # Tự làm kiểu lời cho MusicBar
 
+> **Bản mới, có hình chạy thật cho từng ví dụ:** [https://musicbar.truclv.com/guide/lyrics](https://musicbar.truclv.com/guide/lyrics) (tiếng Việt và English).
+
 Kiểu lời là cách lời bài hát hiện lên **phía trên taskbar**: chữ gì, nằm đâu, vào ra thế nào, hát tới đâu thì sáng
 tới đó, có con vật nào nhảy theo từng chữ không. Bạn tự làm được hết, rồi gửi lên kho cho người khác dùng.
 
@@ -55,16 +57,46 @@ Vậy là đủ một kiểu lời, không có dòng code nào. Các dòng `//!`
 
 ## Sân khấu: `//! stage:`
 
-`//! stage: <rộng>x<cao> [center|player]`
+`//! stage: <rộng>x<cao> [center|player] [bar]`
 
 - Đơn vị là pixel ở mức phóng 100%. Rộng 200 đến 1920, hoặc ghi `full` (hết bề ngang màn hình): `fullx120`.
   Cao 24 đến 240. Không ghi thì là `900x120 center`.
 - `center`: nằm giữa màn hình. `player`: nằm ngay trên trình phát nhạc.
+- `bar`: sân khấu thò luôn xuống khoảng trống trên taskbar, đúng chỗ lời vẫn nằm khi không có kiểu nào ở trên: ô nhập
+  tin nhắn, phím đàn hứng nốt rơi, mặt nước bên dưới con thuyền. Xem [Xuống tới taskbar](#xuống-tới-taskbar-bar). Cần
+  MusicBar 2.3.
 - Càng thấp càng ít che màn hình. Đa số kiểu đẹp nằm trong 60 đến 130.
 - Người dùng chỉnh được cỡ hiển thị từ 60% đến 160%, mọi thứ to nhỏ theo cùng nhau, bạn không phải lo.
 
 Vị trí trong sân khấu: `x` từ 0 (mép trái) đến 1 (mép phải); `y` là khoảng cách từ **mép taskbar** lên tới giữa món
 đồ, đơn vị pixel.
+
+### Xuống tới taskbar: `bar`
+
+Chiều cao bạn ghi vẫn là phần **phía trên** taskbar; phần nằm trên taskbar được cộng thêm, dày bằng taskbar của người dùng
+(thường 48, có máy chỉ 32). Trên đó còn bao nhiêu chỗ là tùy máy, nên hỏi chứ đừng đoán:
+
+| Tên | Ý nghĩa |
+|---|---|
+| `barBox()` | khoảng trống được vẽ trên taskbar: `float4(trái, trên, phải, dưới)` theo `uv`. Bằng 0 hết khi taskbar không còn chỗ |
+| `barHeight()` | taskbar dày bao nhiêu, pixel. 0 khi không có chỗ |
+
+- `y=bar` ở dòng chữ là giữa taskbar, dày mỏng gì cũng đúng, và `x`, `width` của dòng đó tính theo khoảng trống trên taskbar
+  nên chữ không bao giờ đè lên icon. Ghi số âm cũng được: `y=-20` là dưới mép taskbar 20 pixel.
+- **Chỉ nằm trong taskbar:** ghi chiều cao bằng 0, `//! stage: 460x0 bar`. Kiểu này không có gì ở trên nên cửa sổ có mở to
+  cũng không che mất. Chỗ trống ngắn hơn bề rộng bạn ghi thì sân khấu tự ngắn lại cho vừa; `fullx0 bar` là lấy hết chỗ trống.
+- Taskbar chật kín icon thì `barHeight()` bằng 0 và sân khấu chỉ còn phần trên: nhớ cho món đồ đó một chỗ đứng khác. Kiểu
+  chỉ nằm trong taskbar thì khỏi lo, lúc đó lời tự hiện như bình thường.
+- Vẽ gì xuống đó thì chuột vẫn bấm xuyên qua, và người ta vẫn cần đọc được taskbar: vẽ gọn trong `barBox()` thôi.
+
+Lời chạy gọn trong taskbar, bốn dòng, không cần code:
+
+```hlsl
+//! name: Nằm trong taskbar
+//! kind: lyrics
+//! stage: 460x0 bar
+//! text: line size=17 font=Lexend weight=700 color=#FFFFFF90 sung=#FFD166>#FF6B6B sing=fill pop=0.12 in=rise,0.3,word shadow=none
+```
 
 ## Chữ: `//! text:`
 
@@ -210,6 +242,8 @@ Thêm cho kiểu lời:
 | `textLine(i)` | nó đang hiện câu thứ mấy của bài, -1 nếu không phải lời hoặc không có câu nào |
 | `textAge(i)`, `textLeft(i)` | giây từ lúc nó hiện lên, giây còn lại |
 | `textSince(i)` | giây từ lúc câu của nó bắt đầu được hát; âm là chưa tới, hợp để đếm ngược tới câu sau |
+| `textLetters(i)` | dòng đó có bao nhiêu ký tự (không tính dấu cách). Cần bản 2.3 |
+| `letterBox(i, n)` | khung của ký tự thứ n (từ 0) trong dòng thứ i, lúc nó đứng đúng chỗ, theo `uv`: đặt con trỏ gõ chữ, gạch chân từng chữ. Cần bản 2.3 |
 
 Ví dụ chữ bốc lửa. Hai dòng chữ nằm chồng khít lên nhau: dòng `shader` đưa cho code làm củi (không hiện ra), dòng còn
 lại là chữ người ta đọc, nằm trước ngọn lửa. Chữ có viền sẫm nên nền trắng hay đen đều rõ.
@@ -304,7 +338,7 @@ void letter(inout Letter l)
 | `l.random` | số ngẫu nhiên 0 đến 1 của riêng ký tự, không đổi theo thời gian |
 
 Dùng được cả `time`, `beat`, `level`, `spectrum()`, `wave()`, `progress`, `playing`, `colorA/B/C`, `frameDelta()`, `daytime()`,
-`lineBox()`, `wordBox()`, `textBox(i)` cùng họ hàng của nó, và mọi hàm bạn tự viết chung với `main`. Không đọc được `cover()`, `previous()`, `lyrics()`, `glyph()`.
+`lineBox()`, `wordBox()`, `textBox(i)` cùng họ hàng của nó, `letterBox(i, n)`, `barBox()`, và mọi hàm bạn tự viết chung với `main`. Không đọc được `cover()`, `previous()`, `lyrics()`, `glyph()`.
 Màu lúc hát, `hang`, `stay`, `wave`, `pop`, `in`, `out` vẫn chạy bình thường, cộng thêm lên trên; muốn tự lo hết thì ghi `in=none out=none`.
 
 Cần vật lý thật thì dùng `l.memory`. Chữ rơi, nảy mấy cái rồi nằm yên:
@@ -390,7 +424,7 @@ Dán đoạn này cho AI (ChatGPT, Claude, Gemini...), thay phần trong ngoặc
 Viết giúp tôi một kiểu lời cho MusicBar: [tả kiểu bạn muốn, ví dụ: chữ phấn trên bảng đen, hát tới đâu viết tới đó,
 góc phải có con mèo gật gù theo nhạc].
 
-Đọc kỹ định dạng ở https://github.com/lvt1693/music-bar/blob/main/docs/lyrics.md và làm đúng theo đó:
+Đọc kỹ định dạng ở https://musicbar.truclv.com/guide/lyrics.md?lang=vi và làm đúng theo đó:
 - Một file .hlsl, các dòng //! nằm trong 40 dòng đầu, có //! kind: lyrics.
 - Ưu tiên khai báo bằng //! text: và //! layer:. Muốn từng ký tự bay nhảy theo ý mình thì ghi move và viết hàm letter();
   viết hàm main khi cần vẽ thứ mà khai báo không làm được.

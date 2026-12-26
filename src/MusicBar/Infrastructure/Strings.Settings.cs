@@ -69,6 +69,8 @@ public static partial class Strings
         d.Add("Set_Gal_OpenPage", ("Open its page on the website", "Mở trang của bộ này trên web"));
         d.Add("Set_Gal_Apply", ("Apply", "Áp dụng"));
         d.Add("Set_Gal_InUse", ("On now", "Đang dùng"));
+        d.Add("Set_Gal_GettingReady", ("Getting it ready…", "Đang chuẩn bị…"));
+        d.Add("Set_Gal_GettingReadyHint", ("Getting “{0}” ready. The first time can take up to half a minute, after that it's instant.", "Đang chuẩn bị “{0}”. Lần đầu có thể mất tới nửa phút, từ lần sau bấm là lên ngay."));
         d.Add("Set_Gal_NoSuchItem", ("That item isn't in the gallery (any more).", "Món này không có (hoặc không còn) trong kho."));
         d.Add("Set_Gal_Applied", ("“{0}” is on your taskbar now.", "“{0}” đang chạy trên taskbar."));
         d.Add("Set_Gal_Failed", ("Couldn't get “{0}”: {1}", "Không tải được “{0}”: {1}"));
@@ -311,6 +313,8 @@ public static partial class Strings
         d.Add("Set_Skin_KindLed", ("LED strip skin", "Skin dải LED"));
         d.Add("Set_Skin_KindDecor", ("Decoration, no music needed", "Skin trang trí, không cần nhạc"));
         d.Add("Set_Skin_Broken", ("Doesn't compile: {0}", "Chưa chạy được: {0}"));
+        d.Add("Set_Skin_Pending", ("Getting ready…", "Đang chuẩn bị…"));
+        d.Add("Set_Skin_PendingHint", ("Being made ready for this PC, only the first time. Click it now and it goes on as soon as it's done.", "Máy đang chuẩn bị skin này, chỉ lần đầu thôi. Bấm chọn luôn cũng được, xong là nó tự lên taskbar."));
         d.Add("Set_Skin_Delete", ("Delete this skin", "Xóa skin này"));
         d.Add("Set_Skin_DeleteAsk", ("Delete the skin \"{0}\"?", "Xóa skin \"{0}\"?"));
         d.Add("Set_Skin_Filter", ("MusicBar skins", "Skin MusicBar"));

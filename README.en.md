@@ -4,8 +4,8 @@
 
 The taskbar has sat still for thirty years. Let it sing.
 
-**Download:** [installer](https://github.com/lvt1693/music-bar/releases/latest/download/MusicBar-2.2.0-Setup.exe)
-or [portable zip](https://github.com/lvt1693/music-bar/releases/latest/download/MusicBar-2.2.0-portable.zip)
+**Download:** [installer](https://github.com/lvt1693/music-bar/releases/latest/download/MusicBar-2.3.0-Setup.exe)
+or [portable zip](https://github.com/lvt1693/music-bar/releases/latest/download/MusicBar-2.3.0-portable.zip)
 (Windows 10 2004 or later, or Windows 11, 64-bit; no .NET to install).
 
 **Website:** [musicbar.truclv.com](https://musicbar.truclv.com), with the community **gallery**
@@ -13,8 +13,13 @@ or [portable zip](https://github.com/lvt1693/music-bar/releases/latest/download/
 
 **What's new**
 
+**2.3.0** · 26 Dec 2026
+- [x] Applying a big skin tells you it is getting ready, and pressing several no longer fills the memory
+- [x] Lyric styles can reach down into the taskbar, or live on it alone
+- [x] The skin and lyric style [guides](https://musicbar.truclv.com/guide?lang=en) are on the website, a real clip for every example
+
 **2.2.0** · 24 Dec 2026
-- [x] **MAKE YOUR OWN LYRIC STYLES:** pictures, SVG, Lottie, fonts, shaders, control of every letter ([guide](docs/lyrics.md))
+- [x] **MAKE YOUR OWN LYRIC STYLES:** pictures, SVG, Lottie, fonts, shaders, control of every letter ([guide](https://musicbar.truclv.com/guide/lyrics?lang=en))
 - [x] 7 sample styles to learn from, a tree that drops the words among them
 - [x] A Lyric styles section in the gallery: share yours, try other people's
 
@@ -22,11 +27,6 @@ or [portable zip](https://github.com/lvt1693/music-bar/releases/latest/download/
 - [x] Lyrics above the taskbar in 8 styles: chat, 9X karaoke, vinyl, neon sign…
 - [x] The Lyrics tab previews each style live before you pick it
 - [x] The in-app gallery: skins with their headroom, hot this week, post dates, hearts
-
-**2.0.5** · 18 Dec 2026
-- [x] Sharing a skin with headroom records the part above the taskbar too
-- [x] Skins with layers show their real look in the app's gallery
-- [x] The gallery makes previews for 2.0 skins, tall ones for skins with headroom
 
 Older versions are in the [CHANGELOG](CHANGELOG.md) (in Vietnamese; each
 [release](https://github.com/lvt1693/music-bar/releases) on GitHub ends with a paragraph in English).
@@ -205,7 +205,7 @@ the waveform and the palette's three colors. A skin can only draw: it reads no f
 no network. A skin can also carry **Lottie, SVG or picture layers**, in front of or behind what the shader
 draws, even as the progress bar (a character flying along with the song; Direct3D 11 only).
 **Add the sample skins** gives you 4 (Liquid Chrome, Comet, Plasma, Synthwave);
-**Import a skin…** adds your own. Can't write shaders? Paste the [skin guide](docs/skins.md) into
+**Import a skin…** adds your own. Can't write shaders? Paste the [skin guide](https://musicbar.truclv.com/guide/skins?lang=en) into
 ChatGPT / Claude / Gemini with a description of what you want: it has a ready-made prompt.
 
 The `//! kind` line at the top of the file puts a skin in its tab: `progress`, `visualizer`, `led` (the
@@ -223,7 +223,7 @@ that says `//! kind: lyrics`, and it can be as simple or as wild as you like:
 - **A `letter()` function:** steer every letter, its place, turn, size and color, in front or behind.
 
 In **Settings → Lyrics**, **Add the samples** gives you 7 to open and learn from, **Import a style…** adds your
-file, and **Share it** sends it to the gallery. The [lyric style guide](docs/lyrics.md) is in Vietnamese and has
+file, and **Share it** sends it to the gallery. The [lyric style guide](https://musicbar.truclv.com/guide/lyrics?lang=en) has
 a prompt to paste into ChatGPT / Claude / Gemini.
 
 ### Skin renderer
@@ -235,7 +235,7 @@ Classic only can be picked too.
 
 ## Install
 
-- **Installer** (`MusicBar-2.2.0-Setup.exe`): installs for your account only, in
+- **Installer** (`MusicBar-2.3.0-Setup.exe`): installs for your account only, in
   `%LOCALAPPDATA%\Programs\MusicBar` (change it under *Choose folder and shortcuts*), no admin prompt,
   with a Start menu entry (and a desktop shortcut if you like), and uninstalls from Settings → Apps,
   with a box to also delete your settings and downloaded skins. Before installing over it or uninstalling, MusicBar is asked to quit, so
@@ -247,7 +247,7 @@ Classic only can be picked too.
   (then your choice stays). A normal exit only hands back what MusicBar holds while it runs (the
   transparent taskbar, the folded tray, the light or dark mode it switched); a taskbar size or
   alignment you chose in MusicBar stays, since that was your choice.
-- **Portable** (`MusicBar-2.2.0-portable.zip`): unzip anywhere and run `MusicBar.exe`.
+- **Portable** (`MusicBar-2.3.0-portable.zip`): unzip anywhere and run `MusicBar.exe`.
 
 **Updates:** from 1.4 on, MusicBar checks for a new version every time it starts (from 1.8.2 it asks
 [musicbar.truclv.com](https://musicbar.truclv.com) first and downloads the installer from there, GitHub when the site can't be reached) (and once a day while
@@ -452,7 +452,7 @@ C++" workload) for the Windows 11 taskbar module.
 ```powershell
 dotnet build src/MusicBar/MusicBar.csproj
 dotnet run --project src/MusicBar -- --demo
-.\installer\build.ps1 -Version 2.2.0     # into artifacts\: Setup.exe (setup window + Inno Setup 6) and portable.zip
+.\installer\build.ps1 -Version 2.3.0     # into artifacts\: Setup.exe (setup window + Inno Setup 6) and portable.zip
 ```
 
 ## Inside

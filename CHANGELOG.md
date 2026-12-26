@@ -3,6 +3,27 @@
 Mới nhất ở trên. Bản cài và bản portable của từng bản có ở trang
 [Releases](https://github.com/lvt1693/music-bar/releases).
 
+## 2.3.0 · 26/12/2026
+
+**Mới**
+
+- **Kiểu lời thò xuống tận taskbar:** creator giờ vẽ được cả lên khoảng trống trên taskbar chứ không chỉ phía trên nó. Làm ô
+  nhập tin nhắn gõ kịp từng chữ rồi mới bấm gửi, phím đàn hứng nốt rơi, mặt nước dưới đáy thuyền, hoặc cho lời nằm gọn trong
+  taskbar luôn, khỏi lo cửa sổ nào che. Thêm chữ `bar` vào dòng `stage` là xong, chi tiết trong
+  [hướng dẫn](https://musicbar.truclv.com/guide/lyrics).
+- **Hướng dẫn có hình chạy thật:** cách làm skin và kiểu lời dời lên [web](https://musicbar.truclv.com/guide), ví dụ nào cũng
+  có clip chạy bằng chính engine của app, tiếng Việt lẫn tiếng Anh, bấm một cái là tải file mẫu về sửa.
+- **Kho thêm bộ Năm Mới và Bóng Đá:** mỗi bộ có đủ visualizer, thanh tiến trình và kiểu lời, chọn món nào thích thì lấy.
+
+**Sửa lỗi**
+
+- Bấm áp dụng skin nặng mà taskbar đứng im, tưởng app hỏng. Thật ra lần đầu máy phải biên dịch skin, lâu thì tới nửa phút,
+  mà app không nói gì. Giờ app báo đang chuẩn bị, xong là skin tự lên, từ lần sau bấm là có ngay.
+- Sốt ruột bấm liên tiếp nhiều skin thì RAM leo lên hàng GB. Giờ skin nào đang chuẩn bị thì chỉ chuẩn bị một lần, chỉ làm vài
+  cái một lúc, cái bấm cuối cùng là cái được dùng, xong việc thì RAM tự hạ về như cũ.
+- Mở tab giao diện khi có nhiều skin mới phải chờ biên dịch hết mới thấy danh sách. Giờ danh sách hiện ngay.
+- Tab giao diện có cả trăm skin thì giật và bấm lâu ăn. Giờ chỉ những ô đang nhìn thấy mới chạy.
+
 ## 2.2.0 · 24/12/2026
 
 **Mới**

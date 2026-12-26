@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -53,6 +55,7 @@ public partial class SettingsWindow
             int columns = Math.Clamp((int)((e.NewSize.Width + 8) / 176), 2, 6);
             foreach (var grid in new[] { SeekGallery, VisualizerGallery, LedGallery, SkinGallery }) grid.Columns = columns;
         };
+        PageScroll.ScrollChanged += (_, _) => _looksMoved = true;
         BuildPaletteChips();
         ShowLookGroup(CurrentLookGroup());
         RefreshLooks();
@@ -114,58 +117,106 @@ public partial class SettingsWindow
     int _skinListing;
 
     /// <summary>
-    /// The skins in the folder, each running live; one that didn't compile says why. Listed on a pool thread:
-    /// a skin not compiled before can take seconds, and on the UI thread opening the settings froze the bar (#17).
+    /// The skins in the folder, each running live; one that didn't compile says why. All listed at once, those never
+    /// compiled here saying they are being made ready: each takes its place as it is done (the one that is on at once, the
+    /// others in turn, small ones first), for a big one takes half a minute and the others waited for it. A skin whose
+    /// file hasn't changed keeps the tile it has.
     /// </summary>
     async void BuildSkinTiles()
     {
         int listing = ++_skinListing;
-        var skins = await System.Threading.Tasks.Task.Run(() => SkinLibrary.List());
+        var skins = (await Task.Run(SkinLibrary.ListNow)).ToList();
         // Listed again meanwhile (a skin deleted or brought in): that listing is the one to show.
         if (listing != _skinListing) return;
-        foreach (var look in _looks.Where(l => l.Skin != null).ToList())
+        ShowSkins(skins);
+        var waiting = skins.Where(s => s.Pending).Select(s => s.File)
+            .OrderBy(file => new FileInfo(Path.Combine(SkinLibrary.Folder, file)) is { Exists: true } f ? f.Length : 0).ToList();
+        await Task.WhenAll(waiting.Select(async file =>
         {
-            _looks.Remove(look);
-            _lookScreens.Remove(look.Tile);
-            GalleryOf(look.Group).Children.Remove(look.Tile);
-        }
-        foreach (var skin in skins)
-        {
-            var group = GroupOf(skin.Kind);
-            // The engine keeps time and makes up music for the preview; the skin paints over it.
-            var engine = new SeekRenderer { Look = skin.Visualizer ? SeekStyle.Equalizer : SeekStyle.Classic, Skinned = true, Visibility = Visibility.Hidden };
-            engine.SetEdge(true);
-            var shader = new SkinView();
-            var stage = new Grid();
-            stage.Children.Add(engine);
-            stage.Children.Add(shader);
-            UIElement preview = skin.Works && skin.Headroom > 0 ? HeadroomStage(stage, shader, skin.Headroom) : stage;
-            shader.SetSkin(skin.Works ? skin : null);
-            var file = skin.File;
-            string description = skin.Works
-                ? (skin.Description.Length > 0 ? skin.Description : Loc.T(skin.Kind switch
-                {
-                    SkinKind.Visualizer => "Set_Skin_KindVisualizer",
-                    SkinKind.Led => "Set_Skin_KindLed",
-                    SkinKind.Decor => "Set_Skin_KindDecor",
-                    _ => "Set_Skin_KindProgress",
-                }))
-                  + (skin.Author.Length > 0 ? " · " + skin.Author : "")
-                : Loc.T("Set_Skin_Broken", skin.Error ?? "");
-            var tile = Tile(preview, skin.Name, () =>
+            bool queued = file != _s.Skin;
+            if (queued) await SkinLibrary.InTurn.WaitAsync();
+            try
             {
-                if (skin.Works) _s.Skin = file;
-            });
-            AddDeleteButton(tile, skin);
-            if (!skin.Works) tile.Opacity = 0.75;
-            _looks.Add(new Look(group, SeekStyle.Classic, skin, tile, engine, shader, skin.Name, description));
-            GalleryOf(group).Children.Add(tile);
+                if (listing != _skinListing) return;
+                var made = await Task.Run(() => SkinLibrary.Load(file));
+                if (listing != _skinListing) return;
+                int at = skins.FindIndex(s => s.File == file);
+                if (made != null) skins[at] = made;
+                else skins.RemoveAt(at);
+                ShowSkins(skins);
+            }
+            finally
+            {
+                if (queued) SkinLibrary.InTurn.Release();
+            }
+        }));
+    }
+
+    /// <summary>A tile for each skin, in this order after the built-in looks of its group.</summary>
+    void ShowSkins(List<SkinInfo> skins)
+    {
+        var had = _looks.Where(l => l.Skin != null).ToDictionary<Look, object>(l => l.Skin!, ReferenceEqualityComparer.Instance);
+        _looks.RemoveAll(l => l.Skin != null);
+        foreach (var skin in skins) _looks.Add(had.Remove(skin, out var look) ? look : SkinLook(skin));
+        foreach (Look gone in had.Values) _lookScreens.Remove(gone.Tile);
+        foreach (var group in new[] { LookGroup.Progress, LookGroup.Visualizer, LookGroup.Led, LookGroup.Skin })
+        {
+            var tiles = GalleryOf(group).Children;
+            var want = _looks.Where(l => l.Group == group).Select(l => l.Tile).ToList();
+            var keep = want.ToHashSet<UIElement>();
+            for (int i = tiles.Count - 1; i >= 0; i--)
+                if (!keep.Contains(tiles[i])) tiles.RemoveAt(i);
+            for (int i = 0; i < want.Count; i++)
+            {
+                if (i < tiles.Count && ReferenceEquals(tiles[i], want[i])) continue;
+                tiles.Remove(want[i]);
+                tiles.Insert(i, want[i]);
+            }
         }
+        if (_hovered != null && !_looks.Contains(_hovered)) _hovered = null;
         SkinEmpty.Visibility = SkinGallery.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         SizeLookScreens();
         FilterLooks();
         if (_lookTabs.Count > 0) BuildLookTabs();
         RefreshLooks();
+    }
+
+    Look SkinLook(SkinInfo skin)
+    {
+        // The engine keeps time and makes up music for the preview; the skin paints over it.
+        var engine = new SeekRenderer { Look = skin.Visualizer ? SeekStyle.Equalizer : SeekStyle.Classic, Skinned = true, Visibility = Visibility.Hidden };
+        engine.SetEdge(true);
+        var shader = new SkinView();
+        var stage = new Grid();
+        stage.Children.Add(engine);
+        stage.Children.Add(shader);
+        if (skin.Pending)
+            stage.Children.Add(new TextBlock
+            {
+                Text = Loc.T("Set_Skin_Pending"), FontSize = 11, Opacity = 0.55, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            });
+        UIElement preview = skin.Works && skin.Headroom > 0 ? HeadroomStage(stage, shader, skin.Headroom) : stage;
+        shader.SetSkin(skin.Works ? skin : null);
+        var file = skin.File;
+        string description = skin.Pending ? Loc.T("Set_Skin_PendingHint")
+            : skin.Works
+            ? (skin.Description.Length > 0 ? skin.Description : Loc.T(skin.Kind switch
+            {
+                SkinKind.Visualizer => "Set_Skin_KindVisualizer",
+                SkinKind.Led => "Set_Skin_KindLed",
+                SkinKind.Decor => "Set_Skin_KindDecor",
+                _ => "Set_Skin_KindProgress",
+            }))
+              + (skin.Author.Length > 0 ? " · " + skin.Author : "")
+            : Loc.T("Set_Skin_Broken", skin.Error ?? "");
+        var tile = Tile(preview, skin.Name, () =>
+        {
+            // Chosen before it is ready, it goes on the moment it is.
+            if (skin.Works || skin.Pending) _s.Skin = file;
+        });
+        AddDeleteButton(tile, skin);
+        if (!skin.Works) tile.Opacity = 0.75;
+        return new Look(GroupOf(skin.Kind), SeekStyle.Classic, skin, tile, engine, shader, skin.Name, description);
     }
 
     // A tile's screen: the bar 30 DIPs tall along its bottom; taller in a group holding a skin with headroom, so that skin
@@ -191,7 +242,7 @@ public partial class SettingsWindow
     {
         foreach (var group in new[] { LookGroup.Progress, LookGroup.Visualizer, LookGroup.Led, LookGroup.Skin })
         {
-            bool tall = _looks.Any(l => l.Group == group && l.Skin is { Works: true, Headroom: > 0 });
+            bool tall = _looks.Any(l => l.Group == group && l.Skin is { Headroom: > 0 } skin && (skin.Works || skin.Pending));
             foreach (var look in _looks.Where(l => l.Group == group))
                 if (_lookScreens.TryGetValue(look.Tile, out var screen)) screen.Height = tall ? LookTallScreen : LookBar;
         }
@@ -310,6 +361,7 @@ public partial class SettingsWindow
         // Where skin files go now: said under the tools on the tabs that aren't the decorations'.
         SkinToolsHint.Visibility = group == LookGroup.Skin ? Visibility.Collapsed : Visibility.Visible;
         _hovered = null;
+        _looksMoved = true;
         PaintLookTabs();
         ShowLookDetail();
     }
@@ -346,6 +398,7 @@ public partial class SettingsWindow
     void FilterLooks()
     {
         foreach (var look in _looks) look.Tile.Visibility = Matches(look) ? Visibility.Visible : Visibility.Collapsed;
+        _looksMoved = true;
     }
 
     bool Matches(Look look)
@@ -434,12 +487,38 @@ public partial class SettingsWindow
         RefreshPalettePicker();
     }
 
-    /// <summary>Keeps the previews in the open tab moving while the page is on screen, with made-up music.</summary>
-    void TickLooks(double progress)
+    // The tiles of the open tab in the page's view or close to it, worked out again when the page scrolls or its tiles change.
+    readonly List<Look> _looksNear = [];
+    bool _looksMoved = true;
+
+    void FindNearLooks()
     {
+        _looksMoved = false;
+        _looksNear.Clear();
+        var view = new Rect(PageScroll.RenderSize);
+        view.Inflate(0, 40);
         foreach (var look in _looks)
         {
             if (look.Group != _lookGroup || look.Tile.Visibility != Visibility.Visible) continue;
+            // Not laid out yet: ask again next frame.
+            if (!look.Tile.IsArrangeValid || look.Tile.RenderSize.Height == 0 || !look.Tile.IsDescendantOf(PageScroll))
+            {
+                _looksMoved = true;
+                continue;
+            }
+            if (look.Tile.TransformToAncestor(PageScroll).TransformBounds(new Rect(look.Tile.RenderSize)).IntersectsWith(view)) _looksNear.Add(look);
+        }
+    }
+
+    /// <summary>
+    /// Keeps the previews in view moving while the page is on screen, with made-up music. Only those: with a folder of a
+    /// hundred skins, running the whole tab left no time between frames for a click to be heard.
+    /// </summary>
+    void TickLooks(double progress)
+    {
+        if (_looksMoved) FindNearLooks();
+        foreach (var look in _looksNear)
+        {
             look.Engine.SetState(progress, timeline: true, playing: true);
             look.Engine.Tick();
             look.Shader?.Update(look.Engine);
@@ -629,17 +708,10 @@ public partial class SettingsWindow
         }
     }
 
-    void SkinGuide_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo("https://github.com/lvt1693/music-bar/blob/main/docs/skins.md") { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            Log.Error("Opening the skins guide failed", ex);
-        }
-    }
+    void SkinGuide_Click(object sender, RoutedEventArgs e) => Open(GuideUrl("skins"));
+
+    /// <summary>A guide on the website ("skins", "lyrics"), in the app's language.</summary>
+    static string GuideUrl(string page) => $"{Community.Server}/guide/{page}?lang={(Loc.Instance.Language == AppLanguage.Vietnamese ? "vi" : "en")}";
 
     void ShowSkinStatus(string text)
     {

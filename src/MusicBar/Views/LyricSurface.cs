@@ -249,6 +249,19 @@ public sealed class LyricCanvas : LayerCanvas, IDisposable
     public Half[]? Glyphs { get; private set; }
     public int GlyphVersion { get; private set; }
 
+    /// <summary>A row for each text: the box of each of its letters (four numbers, in the stage's uv), and at the end how many there are (letterBox(i, n), textLetters(i)).</summary>
+    public float[]? Letters { get; private set; }
+    public int LettersVersion { get; private set; }
+    public const int LettersAcross = LetterMover.Most + 1;
+
+    public void SetLetters(float[] letters)
+    {
+        if (Letters != null && letters.AsSpan().SequenceEqual(Letters)) return;
+        Letters ??= new float[letters.Length];
+        letters.CopyTo(Letters, 0);
+        LettersVersion++;
+    }
+
     /// <summary>One place's things for this frame.</summary>
     public void Draw(LyricPlace place, List<LyricOp> ops)
     {

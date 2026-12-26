@@ -4,8 +4,8 @@
 
 Thanh taskbar nằm im ba mươi năm rồi. Cho nó hát đi.
 
-**Tải về:** [bản cài đặt](https://github.com/lvt1693/music-bar/releases/latest/download/MusicBar-2.2.0-Setup.exe)
-hoặc [bản portable](https://github.com/lvt1693/music-bar/releases/latest/download/MusicBar-2.2.0-portable.zip)
+**Tải về:** [bản cài đặt](https://github.com/lvt1693/music-bar/releases/latest/download/MusicBar-2.3.0-Setup.exe)
+hoặc [bản portable](https://github.com/lvt1693/music-bar/releases/latest/download/MusicBar-2.3.0-portable.zip)
 (Windows 10 2004 trở lên hoặc Windows 11, 64-bit, không cần cài .NET).
 
 **Hướng dẫn dùng:** [wiki tiếng Việt](https://github.com/lvt1693/music-bar/wiki), có ảnh từng tab cài
@@ -20,8 +20,13 @@ Thấy MusicBar hữu ích, muốn mời mình ly cà phê thì quét mã này n
 
 **Có gì mới**
 
+**2.3.0** · 26/12/2026
+- [x] Bấm skin nặng là app báo đang chuẩn bị, bấm liền mấy cái RAM cũng không leo nữa
+- [x] Kiểu lời thò được xuống taskbar, hoặc nằm gọn trong đó
+- [x] Hướng dẫn làm skin và kiểu lời [trên web](https://musicbar.truclv.com/guide), ví dụ nào cũng có clip chạy thật
+
 **2.2.0** · 24/12/2026
-- [x] **TỰ TẠO KIỂU LỜI BÀI HÁT:** ảnh, SVG, Lottie, font, shader, điều khiển được từng con chữ ([hướng dẫn](docs/lyrics.md))
+- [x] **TỰ TẠO KIỂU LỜI BÀI HÁT:** ảnh, SVG, Lottie, font, shader, điều khiển được từng con chữ ([hướng dẫn](https://musicbar.truclv.com/guide/lyrics))
 - [x] 7 kiểu lời mẫu để mở ra học, có cả cây rơi chữ
 - [x] Kho có mục Kiểu lời: đăng kiểu của bạn, thử kiểu của người khác
 
@@ -29,11 +34,6 @@ Thấy MusicBar hữu ích, muốn mời mình ly cà phê thì quét mã này n
 - [x] Lời hát lên trên taskbar với 8 kiểu: tin nhắn, karaoke 9X, đĩa than, biển neon…
 - [x] Tab Lời bài hát có khung xem trước, chọn kiểu bằng mắt
 - [x] Kho trong app: skin chạy cả headroom, xếp Đang hot, ngày đăng, thả tim
-
-**2.0.5** · 18/12/2026
-- [x] Chia sẻ skin có headroom thì clip có cả phần nhô lên
-- [x] Ô skin có layer trong kho của app hiện đúng hình
-- [x] Kho tự làm preview cho skin 2.0, khung cao cho skin có headroom
 
 Các bản cũ hơn xem ở [CHANGELOG](CHANGELOG.md).
 
@@ -196,7 +196,7 @@ Skin là một file `.hlsl` nhỏ: một pixel shader vẽ thanh bằng card đ�
 không đọc file hay vào mạng. Skin còn kèm được **hình động Lottie, SVG hay ảnh** làm layer, nằm trước hoặc
 sau phần shader vẽ, có thể làm luôn thanh tiến độ (một nhân vật bay theo bài; cần Direct3D 11). **Thêm skin mẫu** để có 4 skin (Liquid Chrome, Comet, Plasma,
 Synthwave); **Nhập skin…** để thêm file của bạn. Không biết viết shader thì dán
-[hướng dẫn skin](docs/skins.md) cho ChatGPT / Claude / Gemini kèm mô tả thứ bạn muốn: trong đó có
+[hướng dẫn skin](https://musicbar.truclv.com/guide/skins) cho ChatGPT / Claude / Gemini kèm mô tả thứ bạn muốn: trong đó có
 sẵn câu lệnh để dán.
 
 Dòng `//! kind` đầu file cho skin vào đúng tab: `progress` (thanh tiến trình), `visualizer`, `led`
@@ -215,7 +215,7 @@ Lời hiện phía trên taskbar cũng tự làm được (từ 2.2.0). Một ki
 
 Vào **Cài đặt → Lời bài hát**, bấm **Lấy kiểu mẫu** để có 7 kiểu mở ra học, **Nhập kiểu lời…** để thêm file
 của bạn, **Chia sẻ** để đăng lên kho. Cách viết và câu lệnh dán cho AI nằm trong
-[hướng dẫn kiểu lời](docs/lyrics.md).
+[hướng dẫn kiểu lời](https://musicbar.truclv.com/guide/lyrics).
 
 ### Bộ vẽ skin
 
@@ -226,7 +226,7 @@ Luôn dùng Direct3D 11 hoặc Chỉ cách cũ.
 
 ## Cài
 
-- **Bản cài đặt** (`MusicBar-2.2.0-Setup.exe`): cài cho riêng tài khoản của bạn vào
+- **Bản cài đặt** (`MusicBar-2.3.0-Setup.exe`): cài cho riêng tài khoản của bạn vào
   `%LOCALAPPDATA%\Programs\MusicBar` (đổi được ở *Tùy chỉnh thư mục, lối tắt*), không hỏi quyền admin,
   có mục trong Start (thêm lối tắt màn hình nền nếu muốn) và gỡ được trong Cài đặt → Ứng dụng; lúc gỡ có ô
   xoá luôn cài đặt và skin đã tải. Cài đè hay gỡ đi thì MusicBar được báo thoát trước, để trả taskbar
@@ -238,7 +238,7 @@ Luôn dùng Direct3D 11 hoặc Chỉ cách cũ.
   được giữ). Thoát app bình thường thì chỉ trả những gì MusicBar giữ lúc đang chạy (taskbar trong
   suốt, khay gộp, chế độ sáng / tối nó tự đổi); cỡ và kiểu căn taskbar bạn chọn trong MusicBar vẫn
   để nguyên vì đó là lựa chọn của bạn.
-- **Bản portable** (`MusicBar-2.2.0-portable.zip`): giải nén ra đâu cũng được, chạy
+- **Bản portable** (`MusicBar-2.3.0-portable.zip`): giải nén ra đâu cũng được, chạy
   `MusicBar.exe`.
 
 **Cập nhật:** từ bản 1.4, MusicBar tự xem có bản mới mỗi lần chạy (từ 1.8.2 hỏi
@@ -427,7 +427,7 @@ C++") cho module taskbar Windows 11.
 ```powershell
 dotnet build src/MusicBar/MusicBar.csproj
 dotnet run --project src/MusicBar -- --demo
-.\installer\build.ps1 -Version 2.2.0     # ra artifacts\: Setup.exe (cửa sổ cài + Inno Setup 6) và portable.zip
+.\installer\build.ps1 -Version 2.3.0     # ra artifacts\: Setup.exe (cửa sổ cài + Inno Setup 6) và portable.zip
 ```
 
 ## Bên trong

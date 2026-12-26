@@ -666,14 +666,15 @@ public partial class SettingsWindow
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
-            if (!ApplyDownloaded(slug)) GalleryStatus.Text = Loc.T("Set_Gal_Offline");
+            if (!await ApplyDownloadedAsync(slug)) GalleryStatus.Text = Loc.T("Set_Gal_Offline");
         }
     }
 
     /// <summary>A look downloaded before, put on without the gallery (no connection, or the site is down).</summary>
-    bool ApplyDownloaded(string slug)
+    async Task<bool> ApplyDownloadedAsync(string slug)
     {
         var name = LookPresets.SafeName(slug);
+        string called = slug;
         if (File.Exists(Path.Combine(SkinLibrary.Folder, name + ".hlsl")))
         {
             if (SkinLibrary.KindOfFile(name + ".hlsl") == SkinKind.Lyrics) UseLyricSkin(name + ".hlsl");
@@ -681,6 +682,17 @@ public partial class SettingsWindow
             {
                 _s.Skin = name + ".hlsl";
                 BuildSkinTiles();
+            }
+            // Never compiled here (or not since an update), it isn't on the taskbar until that is done.
+            GalleryStatus.Text = Loc.T("Set_Gal_GettingReadyHint", slug);
+            if (await Task.Run(() => SkinLibrary.Load(name + ".hlsl")) is { } made)
+            {
+                if (!made.Works)
+                {
+                    GalleryStatus.Text = Loc.T("Set_Skin_Broken", made.Error ?? "");
+                    return true;
+                }
+                called = made.Name;
             }
         }
         else if (LookPresets.List().FirstOrDefault(p => p.File == name + ".json") is { } preset)
@@ -694,7 +706,7 @@ public partial class SettingsWindow
         RefreshLooks();
         BuildPresetTiles();
         foreach (var g in _galleryTiles) PaintGet(g);
-        GalleryStatus.Text = Loc.T("Set_Gal_Applied", slug);
+        GalleryStatus.Text = Loc.T("Set_Gal_Applied", called);
         Log.Info($"Gallery link '{slug}' applied from the copy on disk (the gallery didn't answer)");
         return true;
     }
@@ -708,14 +720,37 @@ public partial class SettingsWindow
         BuildLyricSkinTiles(open: true);
     }
 
+    // Several pressed one after another: the last one pressed is the one that goes on, whichever is ready first (each
+    // used to go on as it was done, so the slowest won). Three are made ready at once; one waiting its turn when another
+    // is pressed is dropped.
+    int _picks;
+    readonly SemaphoreSlim _pickTurns = new(3);
+
     async Task InstallAsync(GalleryTile t)
     {
+        int pick = ++_picks;
+        bool turn = false;
         try
         {
             t.Get.IsEnabled = false;
+            // A big skin compiles for a while the first time: said at once, or a click looks like it did nothing.
+            if (t.Item.IsSkin)
+            {
+                t.Get.Content = Loc.T("Set_Gal_GettingReady");
+                GalleryStatus.Text = Loc.T("Set_Gal_GettingReadyHint", t.Item.Name);
+            }
+            await _pickTurns.WaitAsync();
+            turn = true;
+            if (pick != _picks) return;
             bool fetched = !UpToDate(t.Item);
             if (fetched) await Hub.InstallAsync(t.Item, CancellationToken.None);
             var name = LookPresets.SafeName(t.Item.Slug);
+            if (pick != _picks)
+            {
+                // Here now, in the list, but no longer the one asked for.
+                if (fetched && t.Item.IsSkin && !IsLyrics(t.Item)) BuildSkinTiles();
+                return;
+            }
             if (IsLyrics(t.Item))
             {
                 UseLyricSkin(name + ".hlsl");
@@ -727,6 +762,10 @@ public partial class SettingsWindow
                 if (fetched && _s.Skin == name + ".hlsl") _s.Skin = "";
                 _s.Skin = name + ".hlsl";
                 BuildSkinTiles();
+                // On disk already but never compiled here (or not since an update): the bar has it once that is done.
+                var made = await Task.Run(() => SkinLibrary.Load(name + ".hlsl"));
+                if (made is { Works: false }) throw new InvalidDataException(made.Error ?? "the skin doesn't compile");
+                if (pick != _picks) return;
                 // Its layer files are here now: the tile runs the skin with them instead of showing its picture.
                 if (HasLayerFiles(t.Item) && t.Shader != null) _ = PreviewSkinAsync(t, CancellationToken.None);
             }
@@ -741,11 +780,12 @@ public partial class SettingsWindow
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or InvalidDataException or IOException or DecoderFallbackException)
         {
-            GalleryStatus.Text = Loc.T("Set_Gal_Failed", t.Item.Name, ex.Message);
+            if (pick == _picks) GalleryStatus.Text = Loc.T("Set_Gal_Failed", t.Item.Name, ex.Message);
             Log.Error($"Installing '{t.Item.Slug}' from the gallery failed", ex);
         }
         finally
         {
+            if (turn) _pickTurns.Release();
             t.Get.IsEnabled = true;
             // The one that was on before isn't any more.
             foreach (var g in _galleryTiles) PaintGet(g);

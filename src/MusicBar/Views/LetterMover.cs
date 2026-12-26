@@ -36,6 +36,8 @@ internal sealed class LetterMover
         /// <summary><see cref="Told"/> rows of <see cref="Most"/> letters, four numbers each.</summary>
         public readonly float[] In = new float[Most * Told * 4];
         public readonly float[] Out = new float[Most * Said * 4];
+        /// <summary>Where every text's letters are (<see cref="LyricCanvas.Letters"/>), for a function that asks; null when it doesn't.</summary>
+        public float[]? Letters;
         public long Posted;
         internal readonly ManualResetEventSlim Ready = new();
         internal volatile bool Failed;
@@ -92,8 +94,8 @@ internal sealed class LetterMover
     ID3D11DeviceContext? _context;
     ID3D11VertexShader? _vertex;
     ID3D11Buffer? _inputs;
-    ID3D11Texture2D? _audio, _told, _said, _back;
-    ID3D11ShaderResourceView? _audioView, _toldView;
+    ID3D11Texture2D? _audio, _told, _said, _back, _letters;
+    ID3D11ShaderResourceView? _audioView, _toldView, _lettersView;
     ID3D11RenderTargetView? _saidView;
     ID3D11SamplerState? _sampler;
     readonly Dictionary<byte[], ID3D11PixelShader> _shaders = new(ReferenceEqualityComparer.Instance);
@@ -141,6 +143,9 @@ internal sealed class LetterMover
         _told = _device.CreateTexture2D(new Texture2DDescription(Format.R32G32B32A32_Float, Most, Told, 1, 1, BindFlags.ShaderResource,
             ResourceUsage.Dynamic, CpuAccessFlags.Write, 1, 0, ResourceOptionFlags.None));
         _toldView = _device.CreateShaderResourceView(_told);
+        _letters = _device.CreateTexture2D(new Texture2DDescription(Format.R32G32B32A32_Float, LyricCanvas.LettersAcross, SkinInputs.TextsMost, 1, 1, BindFlags.ShaderResource,
+            ResourceUsage.Dynamic, CpuAccessFlags.Write, 1, 0, ResourceOptionFlags.None));
+        _lettersView = _device.CreateShaderResourceView(_letters);
         _said = _device.CreateTexture2D(new Texture2DDescription(Format.R32G32B32A32_Float, Most, Said, 1, 1, BindFlags.RenderTarget,
             ResourceUsage.Default, CpuAccessFlags.None, 1, 0, ResourceOptionFlags.None));
         _saidView = _device.CreateRenderTargetView(_said);
@@ -158,6 +163,8 @@ internal sealed class LetterMover
         _back?.Dispose();
         _saidView?.Dispose();
         _said?.Dispose();
+        _lettersView?.Dispose();
+        _letters?.Dispose();
         _toldView?.Dispose();
         _told?.Dispose();
         _audioView?.Dispose();
@@ -167,7 +174,7 @@ internal sealed class LetterMover
         _context?.Dispose();
         _device?.Dispose();
         (_sampler, _back, _saidView, _said, _toldView, _told, _audioView, _audio) = (null, null, null, null, null, null, null, null);
-        (_inputs, _vertex, _context, _device) = (null, null, null, null);
+        (_inputs, _vertex, _context, _device, _lettersView, _letters) = (null, null, null, null, null, null);
     }
 
     unsafe void Run(Job job)
@@ -180,6 +187,8 @@ internal sealed class LetterMover
         context.Unmap(_inputs!, 0);
         fixed (byte* audio = job.Audio) Fill(_audio!, audio, 256 * 4, 2);
         fixed (float* told = job.In) Fill(_told!, (byte*)told, Most * 16, Told);
+        if (job.Letters is { } boxes)
+            fixed (float* letters = boxes) Fill(_letters!, (byte*)letters, LyricCanvas.LettersAcross * 16, SkinInputs.TextsMost);
 
         context.OMSetRenderTargets(_saidView!, null);
         context.RSSetViewport(0, 0, Most, Said, 0, 1);
@@ -189,6 +198,7 @@ internal sealed class LetterMover
         context.PSSetConstantBuffer(0, _inputs!);
         context.PSSetShaderResource(1, _audioView!);
         context.PSSetShaderResource(8, _toldView!);
+        context.PSSetShaderResource(9, _lettersView!);
         context.PSSetSampler(1, _sampler!);
         context.PSSetSampler(2, _sampler!);
         context.Draw(3, 0);

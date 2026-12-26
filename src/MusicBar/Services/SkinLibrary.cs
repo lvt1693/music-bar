@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Windows.Media;
 using MusicBar.Infrastructure;
 using MusicBar.Models;
@@ -29,12 +30,13 @@ public enum SkinKind { Progress, Visualizer, Led, Decor, Lyrics }
 /// <summary>
 /// A skin as MusicBar knows it: what its header says, and its compiled shader (or why it didn't compile).
 /// <paramref name="Headroom"/>: how far (DIPs) it may draw above the taskbar, from "//! headroom: N"; 0 for most.
+/// <paramref name="Pending"/>: only its header has been read, its shader is still to be compiled (<see cref="SkinLibrary.ListNow"/>).
 /// </summary>
 public sealed record SkinInfo(string File, string Name, string Author, string Description, SkinKind Kind, byte[]? Bytecode, string? Error, int Headroom = 0,
-                              SkinFeatures? Features = null, LyricSkinSpec? Lyrics = null, byte[]? Mover = null)
+                              SkinFeatures? Features = null, LyricSkinSpec? Lyrics = null, byte[]? Mover = null, bool Pending = false)
 {
     /// <summary>It can be shown. A lyric style needs no shader for that: its texts and pictures are drawn without one.</summary>
-    public bool Works => Bytecode != null || (Lyrics != null && Error == null);
+    public bool Works => Bytecode != null || (Lyrics != null && Error == null && !Pending);
 
     /// <summary>The files kept in the folder named after it: its layers, and a lyric style's own fonts.</summary>
     public IReadOnlyList<string> Files => Lyrics?.Files ?? (Features?.Layers ?? []).Select(l => l.File).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -261,9 +263,12 @@ public static class SkinLibrary
     /// </summary>
     static readonly string LyricsPrelude11 = EnginePrelude11.Replace(
         "float4 musicbarClock : packoffset(c14);",
-        "float4 musicbarClock : packoffset(c14);\n    float4 musicbarLineBox : packoffset(c15);\n    float4 musicbarWordBox : packoffset(c16);\n    float4 musicbarLine : packoffset(c17);\n    float4 musicbarWord : packoffset(c18);\n    float4 musicbarTexts[16] : packoffset(c19);") + """
+        "float4 musicbarClock : packoffset(c14);\n    float4 musicbarLineBox : packoffset(c15);\n    float4 musicbarWordBox : packoffset(c16);\n    float4 musicbarLine : packoffset(c17);\n    float4 musicbarWord : packoffset(c18);\n    float4 musicbarTexts[16] : packoffset(c19);\n    float4 musicbarBarBox : packoffset(c35);") + """
         Texture2D musicbarLyrics : register(t6);
         Texture2D musicbarGlyphs : register(t7);
+        Texture2D<float4> musicbarLetterBoxes : register(t9);
+        float4 barBox() { return musicbarBarBox; }
+        float barHeight() { return (musicbarBarBox.w - musicbarBarBox.y) * size.y; }
         float4 lineBox() { return musicbarLineBox; }
         float4 wordBox() { return musicbarWordBox; }
         float sungX() { return musicbarLine.x; }
@@ -281,6 +286,8 @@ public static class SkinLibrary
         float textAge(int i) { return musicbarText(i).y; }
         float textLeft(int i) { return musicbarText(i).z; }
         float textSince(int i) { return musicbarText(i).w; }
+        int textLetters(int i) { return i >= 0 && i < 8 ? (int)(musicbarLetterBoxes.Load(int3(256, i, 0)).x + 0.5) : 0; }
+        float4 letterBox(int i, int n) { return n >= 0 && n < textLetters(i) ? musicbarLetterBoxes.Load(int3(n, i, 0)) : float4(0, 0, 0, 0); }
         float4 lyrics(float2 uv) { return all(uv >= 0) && all(uv <= 1) ? musicbarLyrics.SampleLevel(musicbarLinear, uv, 0) : float4(0, 0, 0, 0); }
         float4 glyph(float2 uv)
         {
@@ -509,6 +516,37 @@ public static class SkinLibrary
     }
 
     /// <summary>
+    /// Every skin in the folder without compiling any: one never compiled here comes with what its header says and
+    /// <see cref="SkinInfo.Pending"/>. A big skin compiles for ten seconds and more, and the settings listed nothing at all
+    /// until every one was done.
+    /// </summary>
+    public static IReadOnlyList<SkinInfo> ListNow()
+    {
+        if (!Directory.Exists(Folder)) return [];
+        return Directory.EnumerateFiles(Folder, "*.hlsl")
+            .Select(path => Path.GetFileName(path))
+            .Where(file => KindOfFile(file) != SkinKind.Lyrics)
+            .Select(file => Load(file, compile: false) ?? Waiting(file))
+            .OfType<SkinInfo>()
+            .OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+    }
+
+    static SkinInfo? Waiting(string file)
+    {
+        try
+        {
+            var source = File.ReadAllText(Path.Combine(Folder, file));
+            var (name, author, description) = Header(file, source);
+            return new SkinInfo(file, name, author, description, KindOf(source), null, null, HeadroomOf(source), FeaturesOf(source), Pending: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// One skin by its file name; null when the file is gone. With <paramref name="compile"/> false, also null
     /// when it would have to be compiled (compiling one can take seconds): the UI thread asks that way, and
     /// compiles on a pool thread when it gets nothing.
@@ -603,8 +641,8 @@ public static class SkinLibrary
     /// <summary>A skin read from its text rather than from the folder (a gallery tile's preview); compiles when it has to.</summary>
     public static SkinInfo FromSource(string file, string source) => Read(file, source)!;
 
-    /// <summary>Reads the header ("//! name: ...") and compiles the shader (null when it isn't kept and <paramref name="compile"/> is false).</summary>
-    static SkinInfo? Read(string file, string source, bool compile = true)
+    /// <summary>What the header says of the skin: its name (else the file's), who made it, and the line about it.</summary>
+    static (string Name, string Author, string Description) Header(string file, string source)
     {
         string name = Path.GetFileNameWithoutExtension(file), author = "", description = "";
         foreach (var raw in source.Split('\n').Take(40))
@@ -622,6 +660,13 @@ public static class SkinLibrary
                 case "description": description = value; break;
             }
         }
+        return (name, author, description);
+    }
+
+    /// <summary>Reads the header ("//! name: ...") and compiles the shader (null when it isn't kept and <paramref name="compile"/> is false).</summary>
+    static SkinInfo? Read(string file, string source, bool compile = true)
+    {
+        var (name, author, description) = Header(file, source);
         string? error = null;
         var kind = KindOf(source);
         if (kind == SkinKind.Lyrics)
@@ -734,9 +779,44 @@ public static class SkinLibrary
     /// <summary>
     /// Compiles a skin and keeps the shader by the source's checksum (and what the compiler was given), so it is
     /// compiled once, not at every start and every opening of the settings: some take two or three seconds,
-    /// twenty skins took ten, and that froze the bar and the settings window (#17).
+    /// twenty skins took ten, and that froze the bar and the settings window (#17). Asked for by two at once (the bar
+    /// putting a skin on, the settings listing it), it compiles once: the second waits and finds it kept.
     /// </summary>
     public static byte[]? CompileKept(string source, out string? error)
+    {
+        lock (Compiling.GetOrAdd(Hash(source), _ => new object())) return CompileOnce(source, out error);
+    }
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> Compiling = new();
+
+    /// <summary>
+    /// Compiling nobody waits for (the gallery's previews, the list in the settings) takes its turn here, two at a time for
+    /// the whole app: a big skin takes a core for half a minute and 150 to 230 MB meanwhile, and with every part of the app
+    /// compiling a few of its own the PC and the skin just chosen were both waiting. The chosen skin doesn't queue here.
+    /// </summary>
+    public static SemaphoreSlim InTurn { get; } = new(Math.Clamp(Environment.ProcessorCount / 4, 1, 2));
+
+    static readonly SemaphoreSlim Chosen = new(3);
+
+    /// <summary>
+    /// A skin just chosen and never compiled here. Chosen quickly one after another, three are made ready at once; one still
+    /// waiting its turn when another is chosen (<paramref name="wanted"/> says no by then) is dropped, and null comes back:
+    /// every click used to start a compile of its own, all of them side by side.
+    /// </summary>
+    public static async System.Threading.Tasks.Task<SkinInfo?> LoadChosenAsync(string file, Func<bool> wanted)
+    {
+        await Chosen.WaitAsync();
+        try
+        {
+            return wanted() ? await System.Threading.Tasks.Task.Run(() => Load(file)) : null;
+        }
+        finally
+        {
+            Chosen.Release();
+        }
+    }
+
+    static byte[]? CompileOnce(string source, out string? error)
     {
         var kept = Kept(source);
         error = null;

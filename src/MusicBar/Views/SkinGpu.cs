@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -15,9 +16,12 @@ using MapFlags = Vortice.Direct3D11.MapFlags;
 namespace MusicBar.Views;
 
 /// <summary>What a skin is told for one frame, laid out register by register as WPF fills them (see SkinLibrary.Prelude11).</summary>
-[StructLayout(LayoutKind.Explicit, Size = 560)]
+[StructLayout(LayoutKind.Explicit, Size = 576)]
 public unsafe struct SkinInputs
 {
+    /// <summary>Of a lyric style only (c35): the empty stretch of the taskbar its stage goes down into (left, top, right,
+    /// bottom of the stage's uv), all 0 when there is none (barBox()).</summary>
+    [FieldOffset(560)] public Vector4 BarBox;
     /// <summary>Of a lyric style only (c19 on): for each of its texts, in the order they are listed, the box it is in now
     /// (left, top, right, bottom of the stage's uv; all 0 when it isn't shown), then its line's number, the seconds since it
     /// came on, the seconds it stays, the seconds since its line started being sung (textBox(i) and the like).</summary>
@@ -235,7 +239,15 @@ public sealed class SkinGpu : IDisposable
     ID3D11Texture2D? _cover;
     ID3D11ShaderResourceView? _coverView;
     int _coverUploaded = -1;
-    readonly Dictionary<byte[], ID3D11PixelShader?> _shaders = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<byte[], CardShader> _shaders = new(ReferenceEqualityComparer.Instance);
+    long _driverBusyUntil;
+
+    /// <summary>A skin's shader on the card (null: turned down): from when it may draw, and when it was last asked for.</summary>
+    sealed class CardShader
+    {
+        public ID3D11PixelShader? Shader;
+        public long Ready, Used;
+    }
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<SkinTarget, object> _targets = new();
     // Each canvas of skin layers on the card (SkinLayers.cs): taken anew when it was drawn again.
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<LayerCanvas, LayerTextures> _layers = new();
@@ -259,6 +271,7 @@ public sealed class SkinGpu : IDisposable
         _idle.Tick += (_, _) =>
         {
             if (DateTime.Now - _lastDraw > IdleAfter) Sleep();
+            else ForgetShaders();
         };
         Sleep();
     }
@@ -328,8 +341,9 @@ public sealed class SkinGpu : IDisposable
     void ReleaseDevice()
     {
         foreach (var (_, layers) in _layers) layers.Release();
-        foreach (var s in _shaders.Values) s?.Dispose();
+        foreach (var s in _shaders.Values) s.Shader?.Dispose();
         _shaders.Clear();
+        _driverBusyUntil = 0;
         _coverView?.Dispose();
         _cover?.Dispose();
         _additive?.Dispose();
@@ -380,26 +394,47 @@ public sealed class SkinGpu : IDisposable
         }
     }
 
-    ID3D11PixelShader? Shader(byte[] code)
+    /// <summary>
+    /// The shader on the card, made on the first ask. The driver turns its bytecode into the card's own on threads of its
+    /// own, which making it begins; drawn right away, the UI thread waits for that: over half a second for a big skin, and
+    /// a settings page of twenty stood still for ten. So a new one is left alone for about as long as it takes (2.6 ms a
+    /// KB on an RTX 2060, one after another when many come at once), then its first frame is 2 ms.
+    /// </summary>
+    CardShader Shader(byte[] code)
     {
-        if (_shaders.TryGetValue(code, out var shader)) return shader;
-        // Skins come and go as the gallery is browsed; a long session would otherwise keep every one.
-        if (_shaders.Count >= 256)
+        long now = Environment.TickCount64;
+        if (_shaders.TryGetValue(code, out var kept))
         {
-            foreach (var s in _shaders.Values) s?.Dispose();
-            _shaders.Clear();
+            kept.Used = now;
+            return kept;
         }
+        long takes = Math.Clamp(code.Length / 1024 * 4L, 30, 2500);
+        _driverBusyUntil = Math.Max(now, _driverBusyUntil) + takes / 2;
+        kept = new CardShader { Used = now, Ready = Math.Max(now + takes, _driverBusyUntil) };
         try
         {
-            shader = _device!.CreatePixelShader(code);
+            kept.Shader = _device!.CreatePixelShader(code);
         }
         catch (Exception ex)
         {
             Log.Error("A skin's compiled shader was turned down by Direct3D 11", ex);
-            shader = null;
         }
-        _shaders[code] = shader;
-        return shader;
+        _shaders[code] = kept;
+        return kept;
+    }
+
+    /// <summary>
+    /// Shaders nobody drew for a while (tiles scrolled past, a skin taken off) leave the card: a folder of a hundred skins
+    /// looked through once would otherwise stay on it until the settings close.
+    /// </summary>
+    void ForgetShaders()
+    {
+        long now = Environment.TickCount64;
+        foreach (var (code, kept) in _shaders.Where(s => now - s.Value.Used > 30_000).ToList())
+        {
+            kept.Shader?.Dispose();
+            _shaders.Remove(code);
+        }
     }
 
     /// <summary>
@@ -416,8 +451,10 @@ public sealed class SkinGpu : IDisposable
         {
             // Ready() made all of these.
             var (device, context, inputBuffer, audioTexture) = (_device!, _context!, _inputs!, _audio!);
-            var shader = Shader(code);
-            if (shader == null) return false;
+            var kept = Shader(code);
+            if (kept.Shader is not { } shader) return false;
+            // The driver is still at it: the bitmap keeps what it shows until then. (A clip or a tool waits for its frames.)
+            if (!WaitForFrames && !target.Waits && Environment.TickCount64 < kept.Ready) return false;
             target.Fit(this, device, width, height);
             if (features is { Any: true } || layers is LyricCanvas)
             {
@@ -485,9 +522,9 @@ public sealed class SkinGpu : IDisposable
     /// <summary>A canvas of skin layers as the card has it: a back and a front picture, each there only when used.</summary>
     sealed class LayerTextures
     {
-        public ID3D11Texture2D? Back, Front, Lyrics, Glyphs;
-        public ID3D11ShaderResourceView? BackView, FrontView, LyricsView, GlyphsView;
-        public int Version = -1, Generation = -1, GlyphVersion = -1, Width, Height;
+        public ID3D11Texture2D? Back, Front, Lyrics, Glyphs, Letters;
+        public ID3D11ShaderResourceView? BackView, FrontView, LyricsView, GlyphsView, LettersView;
+        public int Version = -1, Generation = -1, GlyphVersion = -1, LettersVersion = -1, Width, Height;
 
         public void Release()
         {
@@ -499,9 +536,11 @@ public sealed class SkinGpu : IDisposable
             Lyrics?.Dispose();
             GlyphsView?.Dispose();
             Glyphs?.Dispose();
+            LettersView?.Dispose();
+            Letters?.Dispose();
             (BackView, Back, FrontView, Front) = (null, null, null, null);
-            (LyricsView, Lyrics, GlyphsView, Glyphs) = (null, null, null, null);
-            Version = GlyphVersion = -1;
+            (LyricsView, Lyrics, GlyphsView, Glyphs, LettersView, Letters) = (null, null, null, null, null, null);
+            Version = GlyphVersion = LettersVersion = -1;
         }
     }
 
@@ -512,7 +551,8 @@ public sealed class SkinGpu : IDisposable
         var t = _layers.GetValue(canvas, _ => new LayerTextures());
         int w = canvas.PixelWidth, h = canvas.PixelHeight;
         if (t.Generation != Generation || t.Width != w || t.Height != h || (t.Back != null) != (canvas.Back != null) || (t.Front != null) != (canvas.Front != null)
-            || (t.Lyrics != null) != (lyrics?.Lyrics != null) || (t.Glyphs != null) != (lyrics?.Glyphs != null))
+            || (t.Lyrics != null) != (lyrics?.Lyrics != null) || (t.Glyphs != null) != (lyrics?.Glyphs != null)
+            || (t.Letters != null) != (lyrics?.Letters != null))
         {
             t.Release();
             (t.Generation, t.Width, t.Height) = (Generation, w, h);
@@ -520,6 +560,7 @@ public sealed class SkinGpu : IDisposable
             if (canvas.Front != null) (t.Front, t.FrontView) = Dynamic(w, h);
             if (lyrics?.Lyrics != null) (t.Lyrics, t.LyricsView) = Dynamic(w, h);
             if (lyrics?.Glyphs != null) (t.Glyphs, t.GlyphsView) = Dynamic(w, h, Format.R16G16B16A16_Float);
+            if (lyrics?.Letters != null) (t.Letters, t.LettersView) = Dynamic(LyricCanvas.LettersAcross, SkinInputs.TextsMost, Format.R32G32B32A32_Float);
         }
         if (t.Version != canvas.Version)
         {
@@ -535,6 +576,14 @@ public sealed class SkinGpu : IDisposable
                 fixed (Half* p = glyphs) Upload(t.Glyphs!, (byte*)p, w * 8, h);
             }
             t.GlyphVersion = lyrics.GlyphVersion;
+        }
+        if (lyrics?.Letters is { } letters && t.LettersVersion != lyrics.LettersVersion)
+        {
+            unsafe
+            {
+                fixed (float* p = letters) Upload(t.Letters!, (byte*)p, LyricCanvas.LettersAcross * 16, SkinInputs.TextsMost);
+            }
+            t.LettersVersion = lyrics.LettersVersion;
         }
         return t;
     }
@@ -607,11 +656,11 @@ public sealed class SkinGpu : IDisposable
         target.FitEngine(device, width, height, features);
 
         // The skin's layers, for the skin to read (t4, t5) and for the last pass to lay round its picture.
-        ID3D11ShaderResourceView? layerBack = null, layerFront = null, lyricsView = null, glyphsView = null;
+        ID3D11ShaderResourceView? layerBack = null, layerFront = null, lyricsView = null, glyphsView = null, lettersView = null;
         if (layers != null)
         {
             var views = LayerViews(layers);
-            (layerBack, layerFront, lyricsView, glyphsView) = (views.BackView, views.FrontView, views.LyricsView, views.GlyphsView);
+            (layerBack, layerFront, lyricsView, glyphsView, lettersView) = (views.BackView, views.FrontView, views.LyricsView, views.GlyphsView, views.LettersView);
         }
         inputs.Layers = layers != null
             ? new Vector4(layers.MapA, layers.MapK, layerBack != null ? 1 : 0, layerFront != null ? 1 : 0)
@@ -641,6 +690,7 @@ public sealed class SkinGpu : IDisposable
         context.PSSetShaderResource(5, layerFront!);
         context.PSSetShaderResource(6, lyricsView!);
         context.PSSetShaderResource(7, glyphsView!);
+        context.PSSetShaderResource(9, lettersView!);
         context.OMSetBlendState(null);
 
         if (target.StateNeedsClear)
@@ -692,6 +742,7 @@ public sealed class SkinGpu : IDisposable
         context.PSSetShaderResource(5, null!);
         context.PSSetShaderResource(6, null!);
         context.PSSetShaderResource(7, null!);
+        context.PSSetShaderResource(9, null!);
 
         // Bloom: bright pass while halving into level 1, halvings down the chain, then each level's tent upsample
         // added onto the one above it; level 1 ends up with the glow.

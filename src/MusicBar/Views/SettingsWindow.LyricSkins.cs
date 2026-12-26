@@ -115,6 +115,7 @@ public partial class SettingsWindow
     /// <summary>The style in use, when it is somebody's: what to say about its file, and what is wrong with its lines.</summary>
     void RefreshLyricSkinOptions(AboveStyles.Entry inUse)
     {
+        LyricsOverWindows.Visibility = inUse.Skin?.Lyrics is { OnlyOnBar: true } ? Visibility.Collapsed : Visibility.Visible;
         if (inUse.Skin is not { Lyrics: { } spec } skin) return;
         var notes = spec.Problems.ToList();
         foreach (var file in LyricSkinAssets.For(skin).Missing) notes.Add(Loc.T("Set_LyrSkin_Missing", file, Path.GetFileNameWithoutExtension(skin.File)));
@@ -217,7 +218,7 @@ public partial class SettingsWindow
         if (asked) LoadGallery();
     }
 
-    void LyricSkinGuide_Click(object sender, RoutedEventArgs e) => Open("https://github.com/lvt1693/music-bar/blob/main/docs/lyrics.md");
+    void LyricSkinGuide_Click(object sender, RoutedEventArgs e) => Open(GuideUrl("lyrics"));
 
     /// <summary>The style's file in whatever edits text here; saved, it changes on the taskbar and on this page.</summary>
     void LyricSkinEdit_Click(object sender, RoutedEventArgs e)
@@ -265,8 +266,10 @@ public partial class SettingsWindow
             view.SetTrack(Loc.T("LyrDemo_Title"), Loc.T("LyrDemo_Artist"));
             view.ShowLyrics(AboveStyles.DemoSong());
             double strip = Math.Min(view.Strip.Width, SceneWidth), high = view.Strip.Height;
-            view.Measure(new Size(strip, high));
-            view.Arrange(new Rect(0, 0, strip, high));
+            // A style that goes on down into the taskbar has the clip's all to itself.
+            view.SetBar(SceneBar, 0, strip);
+            view.Measure(new Size(strip, high + view.BarPart));
+            view.Arrange(new Rect(0, 0, strip, high + view.BarPart));
             void Run(double from, double to)
             {
                 for (double t = from; t < to; t += 1 / 60.0) Step(t);
@@ -309,9 +312,9 @@ public partial class SettingsWindow
                     dc.DrawRectangle(TaskbarBrush, null, taskbar);
                     dc.DrawRectangle(Hairline, null, new Rect(0, height - bar, width, 1));
                     // Icons a taskbar has in its middle, as plain rounded squares: the lyrics are what to look at.
-                    for (int k = 0; k < 5; k++)
+                    for (int k = 0; k < 5 && view.BarPart <= 0; k++)
                         dc.DrawRoundedRectangle(ClipIcons, null, new Rect(width / 2 - 98 + k * 42, height - bar / 2 - 12, 24, 24), 6, 6);
-                    dc.DrawImage(view.Frame, new Rect(width / 2 - middle, height - bar - high, strip, high));
+                    dc.DrawImage(view.Frame, new Rect(width / 2 - middle, height - bar - high, strip, high + view.BarPart));
                     dc.Pop();
                 }
                 var shot = new RenderTargetBitmap(ClipW, TallClipH, 96, 96, PixelFormats.Pbgra32);

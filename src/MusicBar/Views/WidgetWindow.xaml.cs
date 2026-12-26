@@ -339,17 +339,29 @@ public partial class WidgetWindow : Window
         Fade(LyricsButton, 1, TimeSpan.FromMilliseconds(260));
     }
 
+    /// <summary>What the cover and the buttons take of the player's length.</summary>
+    double FixedPart => _vertical
+        ? CoverButton.ActualHeight + ControlsShell.ActualHeight + ControlsShell.Margin.Top + ControlsShell.Margin.Bottom + 8
+        : CoverButton.ActualWidth + ControlsShell.ActualWidth + 8 + (LyricsButton.Visibility == Visibility.Visible ? LyricsButton.Width + 1 : 0);
+
+    /// <summary>
+    /// The stretch beside the cover where the lyrics open, along the player's window (DIPs): empty taskbar while they are
+    /// shown above it, which a lyric style may draw on.
+    /// </summary>
+    public (double Start, double End) LyricsRoom
+    {
+        get
+        {
+            double length = _vertical ? ActualHeight : ActualWidth, taken = FixedPart;
+            return _anchorEnd ? (0, Math.Max(0, length - taken)) : (Math.Min(length, taken), length);
+        }
+    }
+
     void FitLyrics(bool animate)
     {
         var size = _vertical ? HeightProperty : WidthProperty;
         double target = 0;
-        if (_expanded)
-        {
-            double fixedPart = _vertical
-                ? CoverButton.ActualHeight + ControlsShell.ActualHeight + ControlsShell.Margin.Top + ControlsShell.Margin.Bottom + 8
-                : CoverButton.ActualWidth + ControlsShell.ActualWidth + 8 + (LyricsButton.Visibility == Visibility.Visible ? LyricsButton.Width + 1 : 0);
-            target = Math.Max(0, (_vertical ? ActualHeight : ActualWidth) - fixedPart);
-        }
+        if (_expanded) target = Math.Max(0, (_vertical ? ActualHeight : ActualWidth) - FixedPart);
         if (!animate)
         {
             LyricsHost.BeginAnimation(size, null);

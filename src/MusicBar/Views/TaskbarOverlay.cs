@@ -58,6 +58,8 @@ public sealed class TaskbarOverlay : IDisposable, ILyricsHost
     bool _aboveFellBack;
     long _aboveBlockedSince;
     Native.RECT _aboveArea;
+    // The stretch of taskbar under it, for a style whose stage goes on down there ("//! stage: ... bar"); empty for the others.
+    Native.RECT _aboveOnBar;
     const long AboveFallback = 2000;
     readonly WidgetWindow _widget;
     readonly InfoPopupWindow _popup;
@@ -1041,8 +1043,8 @@ public sealed class TaskbarOverlay : IDisposable, ILyricsHost
     {
         if (_aboveSkinCompiling == file) return;
         _aboveSkinCompiling = file;
-        await System.Threading.Tasks.Task.Run(() => SkinLibrary.Load(file));
-        _aboveSkinCompiling = null;
+        await SkinLibrary.LoadChosenAsync(file, () => _s.LyricsAbove == LyricsAbove.Skin && _s.LyricsSkin == file);
+        if (_aboveSkinCompiling == file) _aboveSkinCompiling = null;
         if (!_disposed && CheckLyricSkin()) UpdateLyricsSurface(animate: true);
     }
 
@@ -1066,6 +1068,8 @@ public sealed class TaskbarOverlay : IDisposable, ILyricsHost
         if (_tracker.Edge is not (TaskbarEdge.Bottom or TaskbarEdge.Top) || _tracker.Monitor is null) return false;
         Native.RECT? place = _usingBand ? _bandRect : _widgetShown ? _lastWidgetRect : _bandRect;
         if (place is not { } p || p.Width <= 0) return false;
+        // A style on the taskbar alone needs room there; without, the lyrics show as they usually do.
+        if (AboveView is LyricsSkinView { OnlyOnBar: true } && AboveRoom() == null) return false;
         anchor = p;
         return true;
     }
@@ -1079,7 +1083,7 @@ public sealed class TaskbarOverlay : IDisposable, ILyricsHost
     {
         if (!AboveWanted(out var anchor) || AboveView is not { } view)
         {
-            _aboveArea = default;
+            _aboveArea = _aboveOnBar = default;
             HideAbove();
             return;
         }
@@ -1089,27 +1093,68 @@ public sealed class TaskbarOverlay : IDisposable, ILyricsHost
         bool above = _tracker.Edge == TaskbarEdge.Bottom;
         int w = Math.Min((int)Math.Round(view.Strip.Width * scale), m.Width);
         int h = (int)Math.Round(view.Strip.Height * scale);
-        int left = view.Centered ? (m.Left + m.Right - w) / 2
+        _aboveOnBar = view is LyricsSkinView { OnBar: true } && AboveRoom() is { } room ? room : default;
+        bool centered = view.Centered;
+        if (_aboveOnBar.Width > 0)
+        {
+            // One that goes down into the taskbar stands over the stretch it has there (at the middle of the screen only
+            // when it reaches all of it from there); one with nothing above is no longer than that stretch.
+            anchor = _aboveOnBar;
+            if (view is LyricsSkinView { OnlyOnBar: true })
+            {
+                w = Math.Min(w, anchor.Width);
+                if (centered) anchor = AcrossBar(rc, (anchor.Left + anchor.Right - w) / 2, (anchor.Left + anchor.Right + w) / 2);
+                centered = false;
+            }
+            else centered &= (m.Left + m.Right - w) / 2 <= anchor.Left && (m.Left + m.Right + w) / 2 >= anchor.Right;
+        }
+        int left = centered ? (m.Left + m.Right - w) / 2
             : (anchor.Left + anchor.Right) / 2 < (m.Left + m.Right) / 2 ? anchor.Left : anchor.Right - w;
         left = Math.Clamp(left, m.Left, m.Right - w);
         _aboveArea = above ? new Native.RECT(left, Math.Max(m.Top, rc.Top - h), left + w, rc.Top)
                           : new Native.RECT(left, rc.Bottom, left + w, Math.Min(m.Bottom, rc.Bottom + h));
-        if (!_aboveClear || _aboveArea.Height <= 0)
+        bool onlyOnBar = view is LyricsSkinView { OnlyOnBar: true };
+        if (!onlyOnBar && (!_aboveClear || _aboveArea.Height <= 0))
         {
             HideAbove();
             return;
         }
         view.Configure(above, BundledFonts.Resolve(_s.FontFamily));
+        var a = _aboveArea;
+        if (view is LyricsSkinView skin)
+        {
+            skin.SetBar(_aboveOnBar.Width > 0 ? rc.Height / scale : 0, (_aboveOnBar.Left - left) / scale, (_aboveOnBar.Right - left) / scale);
+            if (skin.BarPart > 0) a = above ? new Native.RECT(a.Left, a.Top, a.Right, rc.Bottom) : new Native.RECT(a.Left, rc.Top, a.Right, a.Bottom);
+        }
         _aboveWin.SetView(view);
         if (!_aboveShown)
         {
             _aboveWin.Show();
             _aboveShown = true;
-            Log.Info($"Lyrics above the taskbar ({_s.LyricsAbove}) shown: {_aboveArea}");
+            Log.Info($"Lyrics above the taskbar ({_s.LyricsAbove}) shown: {a}");
         }
-        var a = _aboveArea;
         Native.SetWindowPos(_aboveWin.Hwnd, Native.HWND_TOPMOST, a.Left, a.Top, a.Width, a.Height, Native.SWP_NOACTIVATE);
         EnsureDpi(_aboveWin, _aboveWin.Hwnd, a, scale, "lyrics above");
+    }
+
+    /// <summary>
+    /// The stretch of taskbar a lyric style may go down into: where the lyrics would be if they weren't above it (beside
+    /// the cover, or the free stretch they use), else the largest free one; null when none is long enough to be of use.
+    /// </summary>
+    Native.RECT? AboveRoom()
+    {
+        const double least = 200;
+        double scale = _tracker.Scale;
+        if (!_usingBand && _widgetShown && _lastWidgetRect.Width > 0)
+        {
+            var (start, end) = _widget.LyricsRoom;
+            int gap = (int)Math.Round(4 * scale), from = _lastWidgetRect.Left + (int)Math.Round(start * scale), to = _lastWidgetRect.Left + (int)Math.Round(end * scale);
+            // Clear of the buttons next to it.
+            if (start > 0) from += gap;
+            else to -= gap;
+            if (to - from >= least * scale) return AcrossBar(_tracker.Rect, from, to);
+        }
+        return _bandRect is { } band && band.Width >= least * scale ? band : null;
     }
 
     void HideAbove()
@@ -1220,6 +1265,9 @@ public sealed class TaskbarOverlay : IDisposable, ILyricsHost
             Native.SetWindowPos(_popup.Hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0, KeepPlace);
         if (_band.IsRevealed && !Native.IsAbove(_band.Hwnd, tray))
             Native.SetWindowPos(_band.Hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0, KeepPlace);
+        // Lyrics whose stage goes down into the taskbar are over it too.
+        if (_aboveShown && _aboveOnBar.Width > 0 && !Native.IsAbove(_aboveWin.Hwnd, tray))
+            Native.SetWindowPos(_aboveWin.Hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0, KeepPlace);
     }
 
     void Watch()
@@ -1244,6 +1292,9 @@ public sealed class TaskbarOverlay : IDisposable, ILyricsHost
         }
         // A lyric style's file saved again (its maker at work) is taken up where it plays.
         if (CheckLyricSkin()) UpdateLyricsSurface(animate: true);
+        // The player's buttons come and go, and with them the room beside them a style is standing on.
+        if (AboveView is LyricsSkinView { OnBar: true } && !(AboveWanted(out _) ? AboveRoom() ?? default : default).Same(_aboveOnBar))
+            UpdateLyricsSurface(animate: true);
         // The lyrics chat goes at once when something it may not cover comes over its strip, and comes back when that
         // leaves; the lyrics return to the taskbar only if it stays (a menu or the Start menu usually doesn't).
         bool chatClear = AboveClear();
@@ -1431,7 +1482,9 @@ public sealed class TaskbarOverlay : IDisposable, ILyricsHost
         if (_s.LyricsExpanded && _layerShown)
         {
             // Just the text, so the quiet zone is as long as the line being sung.
-            var span = _usingBand ? _band.LyricsScreenSpan() : _widgetShown ? _widget.LyricsScreenSpan() : (0, 0);
+            (double Start, double End) span = _usingBand ? _band.LyricsScreenSpan() : _widgetShown ? _widget.LyricsScreenSpan() : (0, 0);
+            if (_aboveShown && _aboveOnBar.Width > 0 && AboveView is LyricsSkinView style && style.WordsOnBar() is { End: > 0 } words)
+                span = (_aboveArea.Left + words.Start * _tracker.Scale, _aboveArea.Left + words.End * _tracker.Scale);
             if (span.End - span.Start > 4)
             {
                 const double pad = 10;

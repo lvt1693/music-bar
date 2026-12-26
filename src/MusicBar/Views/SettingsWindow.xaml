@@ -988,11 +988,14 @@
                             </StackPanel>
                         </v:SettingCard>
                     </StackPanel>
+                    <!-- Not for a style on the taskbar alone, which no window covers (RefreshLyricSkinOptions). -->
+                    <StackPanel x:Name="LyricsOverWindows">
                     <v:SettingCard Glyph="&#xE737;" Header="{l:Tr Set_LyricsAboveOverWindows}" Description="{l:Tr Set_LyricsAboveOverWindows_Desc}"
                                    Visibility="{Binding LyricsAbove, Converter={StaticResource IsChosen}, ConverterParameter=!Off}">
                         <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding LyricsAboveOverWindows}"
                                   AutomationProperties.Name="{Binding Header, RelativeSource={RelativeSource AncestorType=v:SettingCard}}" />
                     </v:SettingCard>
+                    </StackPanel>
                     <StackPanel x:Name="LyricSkinOptions" Visibility="{Binding LyricsAbove, Converter={StaticResource IsChosen}, ConverterParameter=Skin}">
                         <v:SettingCard Glyph="&#xE740;" Header="{l:Tr Set_LyrSkin_Scale}" Description="{l:Tr Set_LyrSkin_Scale_Desc}">
                             <StackPanel Orientation="Horizontal">

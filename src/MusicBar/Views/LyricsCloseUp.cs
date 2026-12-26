@@ -15,6 +15,11 @@ sealed class LyricsCloseUp : Canvas
     /// <summary>The least of the stage shown, in its own units: closer, and a short line would look like a giant one.</summary>
     const double Nearest = 360;
 
+    /// <summary>The taskbar under a style that goes on down into it, as thick as Windows 11's own.</summary>
+    const double Taskbar = 48;
+
+    readonly System.Windows.Shapes.Rectangle _bar = new() { Fill = SettingsWindow.TaskbarBrush, Visibility = Visibility.Collapsed };
+
     readonly TranslateTransform _move = new();
     readonly ScaleTransform _zoom = new();
     readonly double _widest;
@@ -35,6 +40,7 @@ sealed class LyricsCloseUp : Canvas
         // A tile's worth of pixels: nine drawn at full size would cost what nine taskbars do.
         view.Detail = 0.75;
         view.RenderTransform = new TransformGroup { Children = { _move, _zoom } };
+        Children.Add(_bar);
         Children.Add(view);
         FitStrip();
     }
@@ -44,7 +50,10 @@ sealed class LyricsCloseUp : Canvas
         if (View.Strip == _strip) return;
         _strip = View.Strip;
         View.Width = Math.Min(_strip.Width, _widest);
-        View.Height = _strip.Height;
+        // One that goes down into the taskbar brings its own, the whole length of it free.
+        View.SetBar(Taskbar, 0, View.Width);
+        View.Height = _strip.Height + View.BarPart;
+        _bar.Visibility = View.BarPart > 0 ? Visibility.Visible : Visibility.Collapsed;
         // The next look waits: until the view is laid out and drawn again, its frame is the old size's.
         (_seen, _width, _looked) = (Rect.Empty, 0, Environment.TickCount64);
     }
@@ -61,10 +70,10 @@ sealed class LyricsCloseUp : Canvas
             _looked = now;
             if (View.Ink() is { IsEmpty: false } ink) _seen.Union(ink);
         }
-        double toWidth = stage, toLeft = 0;
+        double toWidth = stage, toLeft = 0, whole = _strip.Height + View.BarPart;
         if (!_seen.IsEmpty)
         {
-            double high = (_strip.Height - _seen.Top + 6) * wide / tall;
+            double high = (whole - _seen.Top + 6) * wide / tall;
             toWidth = Math.Min(Math.Max(Math.Max(_seen.Width + 44, high), Nearest), Math.Max(stage, high));
             toLeft = _seen.Left + _seen.Width / 2 - toWidth / 2;
             if (toWidth < stage) toLeft = Math.Clamp(toLeft, 0, stage - toWidth);
@@ -77,8 +86,11 @@ sealed class LyricsCloseUp : Canvas
         if (_seen.IsEmpty) _width = 0;
         double shown = _width > 0 ? _width : toWidth, zoom = wide / shown;
         _move.X = _width > 0 ? -_left : 0;
-        _move.Y = -_strip.Height;
+        _move.Y = -whole;
         _zoom.ScaleX = _zoom.ScaleY = zoom;
         SetTop(View, tall);
+        if (View.BarPart <= 0) return;
+        (_bar.Width, _bar.Height) = (wide, View.BarPart * zoom);
+        SetTop(_bar, tall - _bar.Height);
     }
 }

@@ -124,8 +124,8 @@ public partial class TaskbarLayerWindow : Window
     {
         if (_compiling == file) return;
         _compiling = file;
-        var skin = await System.Threading.Tasks.Task.Run(() => SkinLibrary.Load(file));
-        _compiling = null;
+        var skin = await SkinLibrary.LoadChosenAsync(file, () => _s?.Skin == file);
+        if (_compiling == file) _compiling = null;
         if (skin != null && _s?.Skin == file) ApplyStyle(_s, _styled.Over, _styled.Edge, _styled.Background);
     }
 

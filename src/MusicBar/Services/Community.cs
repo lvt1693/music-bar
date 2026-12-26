@@ -64,10 +64,6 @@ public sealed class Community(AppSettings settings)
 
     static string CacheFolder => Path.Combine(AppPaths.DataDir, "Cache", "Community");
 
-    // Previews compiled at once: a quarter of the cores (one on a 4-thread laptop), so a page of skins
-    // doesn't take the whole PC the way 30 compiles side by side did (#17).
-    static readonly SemaphoreSlim CompileGate = new(Math.Clamp(Environment.ProcessorCount / 4, 1, 3));
-
     readonly AppSettings _s = settings;
 
     HttpClient Client(TimeSpan timeout)
@@ -262,14 +258,16 @@ public sealed class Community(AppSettings settings)
         var features = SkinLibrary.FeaturesOf(text);
         var header = string.Join("\n", text.Split('\n').Take(40).Select(l => l.Trim()).Where(l => l.StartsWith("//!", StringComparison.Ordinal)));
         byte[]? bytecode;
-        await CompileGate.WaitAsync(ct);
+        // A page of skins doesn't take the whole PC the way 30 compiles side by side did (#17).
+        await SkinLibrary.InTurn.WaitAsync(ct);
         try
         {
-            bytecode = await Task.Run(() => SkinLibrary.Compile(text, out _), ct);
+            // Kept as an installed skin's is too: applying a skin its tile already runs doesn't compile it a second time.
+            bytecode = await Task.Run(() => SkinLibrary.CompileKept(text, out _), ct);
         }
         finally
         {
-            CompileGate.Release();
+            SkinLibrary.InTurn.Release();
         }
         if (bytecode != null && kept != null)
         {

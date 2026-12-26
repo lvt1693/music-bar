@@ -115,8 +115,9 @@ public sealed class LyricsSkinView : FrameworkElement, IAboveLyrics
     LyricTimeline? _time;
     LyricPalette _palette = Palette(ColorUtil.Brand, ColorUtil.Brand, null);
 
-    // The frame being worked out: the stage (DIPs), pixels to a DIP, the position, the line on (or last on), what is paused.
-    double _w, _h, _s = 1, _p;
+    // The frame being worked out: the stage (DIPs), how much of its height is on the taskbar, pixels to a DIP, the position,
+    // the line on (or last on), what is paused.
+    double _w, _h, _sunk, _s = 1, _p;
     int _line = -1;
     double _paused, _wall, _music;
     readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
@@ -210,6 +211,73 @@ public sealed class LyricsSkinView : FrameworkElement, IAboveLyrics
 
     public Size Strip => new(_spec.FullScreenWide ? _spec.Width : _spec.Width * Zoom, _spec.Height * Zoom);
 
+    /// <summary>It goes on down into the taskbar where there is room for it (<see cref="SetBar"/>).</summary>
+    public bool OnBar => _spec.OnBar;
+
+    /// <summary>It is on the taskbar alone: with no room there it has nowhere to be.</summary>
+    public bool OnlyOnBar => _spec.OnlyOnBar;
+
+    /// <summary>How much of the view's height is on the taskbar, past <see cref="Strip"/> (DIPs of the view); 0 when nothing is.</summary>
+    public double BarPart { get; private set; }
+
+    double _barLeft, _barRight;
+
+    /// <summary>
+    /// The empty stretch of the taskbar it may draw on: the taskbar's thickness, and from where to where along the view
+    /// (DIPs). A thickness of 0 for no room: the view is its strip alone, and the style finds barBox() empty. Whoever
+    /// places the view makes it <see cref="BarPart"/> taller than its strip.
+    /// </summary>
+    public void SetBar(double thickness, double left, double right)
+    {
+        if (!OnBar || right - left < 1) thickness = 0;
+        double wide = _barRight - _barLeft;
+        (BarPart, _barLeft, _barRight) = (Math.Max(0, thickness), left, right);
+        // Texts on the taskbar are fitted into the room there.
+        if (Math.Abs(right - left - wide) > 0.5) Forget(key => _spec.Elements[key.Element] is LyricTextSpec t && IsOnBar(t));
+    }
+
+    /// <summary>A text whose place is the free stretch of the taskbar: "y=bar", or any with no y where there is nothing above it.</summary>
+    bool IsOnBar(LyricTextSpec text) => text.Y == LyricSkinSpec.BarMiddle || (OnlyOnBar && double.IsNaN(text.Y));
+
+    /// <summary>
+    /// From where to where its words on the taskbar are now (DIPs of the view), (0, 0) when there are none: the progress
+    /// bar fades under them. Letters the style moves itself aren't counted; what they stand on is its own affair.
+    /// </summary>
+    public (double Start, double End) WordsOnBar()
+    {
+        if (BarPart <= 0 || _time is not { Lines.Count: > 0 } time || _w <= 0) return (0, 0);
+        double start = double.MaxValue, end = double.MinValue;
+        for (int i = 0; i < _spec.Elements.Count; i++)
+        {
+            if (_spec.Elements[i] is not LyricTextSpec { Moves: false } spec || !IsOnBar(spec) || Shown(spec.Show) < 0.1) continue;
+            var (key, seed) = (new Key(i, 0, -1), i);
+            if (spec.What is LyricWhat.Line or LyricWhat.Sub)
+            {
+                int line = _line + spec.Step;
+                if (line < 0 || line >= time.Lines.Count || (spec.Step == 0 && _line < 0) || _p > OffOf(spec, _line) + spec.Stay + spec.Out.Seconds) continue;
+                (key, seed) = (new Key(i, line, -1), line);
+            }
+            else if (spec.What == LyricWhat.Word)
+            {
+                if (_line < 0 || _p > time.Lines[_line].Off) continue;
+                int group = WordAt(_line) / spec.Count;
+                (key, seed) = (new Key(i, _line, group), _line * 31 + group);
+            }
+            if (PictureOf(key) is not { Image: not null } picture) continue;
+            var box = BoxOf(spec, picture.Layout, seed);
+            (start, end) = (Math.Min(start, box.Left * Zoom), Math.Max(end, box.Right * Zoom));
+        }
+        return end > start ? (start, end) : (0, 0);
+    }
+
+    /// <summary>What a text's x and width are shares of (DIPs of the stage): the stage, or the taskbar's free stretch for a text on it.</summary>
+    (double Left, double Width) Across(LyricTextSpec text)
+    {
+        if (BarPart <= 0 || !IsOnBar(text)) return (0, _w);
+        double left = Math.Clamp(_barLeft / Zoom, 0, _w), right = Math.Clamp(_barRight / Zoom, 0, _w);
+        return (left, Math.Max(1, right - left));
+    }
+
     /// <summary>How large the style is shown, 1 as its maker drew it: the stage and everything on it grows together.</summary>
     public double Zoom { get; set; } = 1;
 
@@ -286,7 +354,7 @@ public sealed class LyricsSkinView : FrameworkElement, IAboveLyrics
         _lastWall = _wall;
         _paused = Math.Clamp(_paused + (playing ? -dt : dt) / 0.4, 0, 1);
 
-        (_w, _h) = (ActualWidth / Zoom, ActualHeight / Zoom);
+        (_w, _h, _sunk) = (ActualWidth / Zoom, ActualHeight / Zoom, BarPart / Zoom);
         var dpi = VisualTreeHelper.GetDpi(this);
         _s = Math.Clamp(dpi.DpiScaleX * Detail * Zoom, 0.25, 6);
         int width = Math.Max(1, (int)Math.Round(_w * _s)), height = Math.Max(1, (int)Math.Round(_h * _s));
@@ -367,6 +435,7 @@ public sealed class LyricsSkinView : FrameworkElement, IAboveLyrics
         var canvas = _canvas!;
         for (int i = 0; i < 3; i++) canvas.Draw((LyricPlace)i, _ops[i]);
         if (_spec.ReadsGlyphs && _line >= 0) MapLetters(canvas);
+        if (_letters != null) canvas.SetLetters(_letters);
         SkinGpu.Shared!.Draw(_target!, Skin.Bytecode!, _inputs, _audio, _pixelWidth, _pixelHeight, Skin.Features, canvas);
     }
 
@@ -400,8 +469,36 @@ public sealed class LyricsSkinView : FrameworkElement, IAboveLyrics
             Line = line,
             Word = word,
         };
+        if (_sunk > 0)
+        {
+            // The taskbar's whole thickness, at the stage's far end from the screen's middle.
+            float edge = (float)(_above ? 1 - _sunk / _h : _sunk / _h);
+            inputs.BarBox = new System.Numerics.Vector4((float)Math.Clamp(_barLeft / ActualWidth, 0, 1), _above ? edge : 0,
+                (float)Math.Clamp(_barRight / ActualWidth, 0, 1), _above ? 1 : edge);
+        }
         if (_spec.ReadsTexts) Texts(ref inputs);
         return inputs;
+    }
+
+    // Where every text's letters are, when the style's code asks (LyricCanvas.Letters).
+    float[]? _letters;
+
+    /// <summary>One text's letters for letterBox(i, n): each box as tall as its row, in the stage's uv; how many there are at the row's end.</summary>
+    void Letters(int text, LyricTextSpec spec, LyricLayout layout, int seed)
+    {
+        var (ax, ay, _) = Anchor(spec, seed);
+        int row = text * LyricCanvas.LettersAcross * 4, n = Math.Min(LetterMover.Most, layout.Letters.Count);
+        for (int i = 0; i < n; i++)
+        {
+            var letter = layout.Letters[i];
+            double baseline = ay + layout.Rows[letter.Row].Baseline;
+            int o = row + i * 4;
+            _letters![o] = (float)((ax + letter.X) / _w);
+            _letters[o + 1] = (float)((baseline - layout.CapHeight * 1.25) / _h);
+            _letters[o + 2] = (float)((ax + letter.X + letter.Width) / _w);
+            _letters[o + 3] = (float)((baseline + layout.Size * 0.22) / _h);
+        }
+        _letters![row + LetterMover.Most * 4] = n;
     }
 
     /// <summary>Where each of the style's texts is now, and how long it has been there (textBox(i) and the like).</summary>
@@ -409,6 +506,11 @@ public sealed class LyricsSkinView : FrameworkElement, IAboveLyrics
     {
         var lines = _time!.Lines;
         int n = 0;
+        if (_spec.ReadsLetters)
+        {
+            _letters ??= new float[LyricCanvas.LettersAcross * SkinInputs.TextsMost * 4];
+            Array.Clear(_letters);
+        }
         for (int i = 0; i < _spec.Elements.Count && n < SkinInputs.TextsMost; i++)
         {
             if (_spec.Elements[i] is not LyricTextSpec spec) continue;
@@ -448,6 +550,7 @@ public sealed class LyricsSkinView : FrameworkElement, IAboveLyrics
                 var box = BoxOf(spec, picture.Layout, seed);
                 (inputs.Texts[o], inputs.Texts[o + 1], inputs.Texts[o + 2], inputs.Texts[o + 3]) =
                     ((float)(box.Left / _w), (float)(box.Top / _h), (float)(box.Right / _w), (float)(box.Bottom / _h));
+                if (_letters != null) Letters(n - 1, spec, picture.Layout, seed);
             }
             (inputs.Texts[o + 4], inputs.Texts[o + 5], inputs.Texts[o + 6], inputs.Texts[o + 7]) =
                 (line, (float)(_p - on), (float)Math.Clamp(off - _p, 0, 1000), (float)since);
@@ -532,9 +635,9 @@ public sealed class LyricsSkinView : FrameworkElement, IAboveLyrics
     {
         var spec = (LyricTextSpec)_spec.Elements[key.Element];
         if (WordsOf(spec, key) is not { Count: > 0 } words) return null;
-        double most = spec.Width <= 1 ? spec.Width * _w : spec.Width;
+        double across = Across(spec).Width, most = spec.Width <= 1 ? spec.Width * across : spec.Width;
         // Never past the stage's own ends, whichever side it hangs from.
-        double room = spec.Align < 0 ? (1 - spec.X) * _w : spec.Align > 0 ? spec.X * _w : 2 * Math.Min(spec.X, 1 - spec.X) * _w;
+        double room = across * (spec.Align < 0 ? 1 - spec.X : spec.Align > 0 ? spec.X : 2 * Math.Min(spec.X, 1 - spec.X));
         // A text its letter() moves may be written wider than the stage: how it gets on it is the style's affair.
         if (spec.Arc == 0 && room > 40 && !(spec.Moves && spec.Width > 1)) most = Math.Min(most, room - 8);
         var (font, folder, scale, palette) = (_font, _assets.Folder, _s, _palette);
@@ -671,11 +774,20 @@ public sealed class LyricsSkinView : FrameworkElement, IAboveLyrics
         return ((h ^ (h >> 16)) & 0xFFFFFF) / (double)0x1000000;
     }
 
+    /// <summary>A height on the stage, in DIPs from its top: <paramref name="y"/> from the taskbar's edge (below 0: on the taskbar), or none for the middle above it.</summary>
+    double Down(double y)
+    {
+        if (y == LyricSkinSpec.BarMiddle || (double.IsNaN(y) && OnlyOnBar)) y = _sunk > 0 ? -_sunk / 2 : 12;
+        if (double.IsNaN(y)) y = (_h - _sunk) / 2;
+        return _above ? _h - _sunk - y : _sunk + y;
+    }
+
     /// <summary>Where a text hangs, in DIPs from the stage's top left corner, with its line's own shift.</summary>
     (double X, double Y, double Turn) Anchor(LyricTextSpec spec, int seed)
     {
-        double y = double.IsNaN(spec.Y) ? _h / 2 : _above ? _h - spec.Y : spec.Y;
-        double x = spec.X * _w, turn = spec.Rotate;
+        double y = Down(spec.Y);
+        var (from, wide) = Across(spec);
+        double x = from + spec.X * wide, turn = spec.Rotate;
         if (spec.Random is not { X: 0, Y: 0, Turn: 0 })
         {
             x += (Chance(seed, 1) * 2 - 1) * spec.Random.X;
@@ -907,6 +1019,7 @@ public sealed class LyricsSkinView : FrameworkElement, IAboveLyrics
 
         var job = moving.Spare ?? new LetterMover.Job();
         (job.Code, job.Inputs) = (mover, _inputs);
+        if (_letters != null) _letters.CopyTo(job.Letters ??= new float[_letters.Length], 0);
         Array.Copy(_audio, job.Audio, _audio.Length);
         Array.Clear(job.In);
         var layout = picture.Layout;
@@ -997,7 +1110,7 @@ public sealed class LyricsSkinView : FrameworkElement, IAboveLyrics
             double u = ((long)index * Stride(count) % count + (seed % 2 == 0 ? 0.28 : 0.72)) / count * 2 - 1;
             double v = Part(index * 0.5698402910 + Chance(seed, 32)) * 2 - 1;
             x = far.X * _w + u * far.Width;
-            y = (_above ? _h - far.Y : far.Y) + v * far.Height * Math.Sqrt(Math.Max(0, 1 - u * u));
+            y = Down(far.Y) + v * far.Height * Math.Sqrt(Math.Max(0, 1 - u * u));
         }
         else
         {
@@ -1324,7 +1437,7 @@ public sealed class LyricsSkinView : FrameworkElement, IAboveLyrics
                     if (spec.Across < 0) x = _w - x;
                 }
                 else x = spec.X * _w;
-                y = double.IsNaN(spec.Y) ? _h / 2 : _above ? _h - spec.Y : spec.Y;
+                y = Down(spec.Y);
             }
         }
         y -= bob;

@@ -188,6 +188,21 @@ public sealed record LyricSkinSpec(double Width, double Height, bool Centered, I
     /// <summary>Its code asks where its texts are (textBox(i) and the like): they are measured only then.</summary>
     public bool ReadsTexts { get; init; }
 
+    /// <summary>Its code asks where single letters are (letterBox(i, n), textLetters(i)).</summary>
+    public bool ReadsLetters { get; init; }
+
+    /// <summary>
+    /// Its stage goes on down into the taskbar ("//! stage: 460x170 player bar"), over the empty stretch where the
+    /// lyrics are when nothing is above it: an input box under a chat, a keyboard under falling notes.
+    /// </summary>
+    public bool OnBar { get; init; }
+
+    /// <summary>It is on the taskbar and nowhere else ("//! stage: 460x0 bar"): with nothing above it, nothing up there can hide it.</summary>
+    public bool OnlyOnBar => OnBar && Height <= 0;
+
+    /// <summary>A text's y for "y=bar": the middle of the taskbar, however thick it is.</summary>
+    public const double BarMiddle = -10000;
+
     public const int MaxTexts = 8, MaxLayers = SkinLayerSpec.Max;
 
     /// <summary>A stage as wide as the screen asks for this much; the window cuts it to the screen.</summary>
@@ -212,12 +227,13 @@ public sealed record LyricSkinSpec(double Width, double Height, bool Centered, I
     static readonly Regex Endless = new(@"\b(while|do)\b", RegexOptions.Compiled);
     static readonly Regex LetterFunction = new(@"\bvoid\s+letter\s*\(", RegexOptions.Compiled);
     static readonly Regex TextCalls = new(@"\btext(Box|Shown|Line|Age|Left|Since)\s*\(", RegexOptions.Compiled);
+    static readonly Regex LetterCalls = new(@"\b(letterBox|textLetters)\s*\(", RegexOptions.Compiled);
     static readonly Regex Comments = new(@"//[^\n]*|/\*.*?\*/", RegexOptions.Compiled | RegexOptions.Singleline);
 
     public static LyricSkinSpec Parse(string source)
     {
         double width = 900, height = 120;
-        bool centered = true;
+        bool centered = true, onBar = false;
         var elements = new List<LyricElement>();
         var problems = new List<string>();
         int number = 0, texts = 0, layers = 0;
@@ -240,7 +256,7 @@ public sealed record LyricSkinSpec(double Width, double Height, bool Centered, I
             switch (key)
             {
                 case "stage":
-                    ParseStage(value, ref width, ref height, ref centered, Problem);
+                    ParseStage(value, ref width, ref height, ref centered, ref onBar, Problem);
                     break;
                 case "text":
                     if (texts >= MaxTexts) Problem("LyrSkin_TooManyTexts", MaxTexts);
@@ -274,25 +290,30 @@ public sealed record LyricSkinSpec(double Width, double Height, bool Centered, I
         }
         return new LyricSkinSpec(width, height, centered, elements, problems, main)
         {
-            ReadsGlyphs = main && code.Contains("glyph", StringComparison.Ordinal), HasLetter = letter && moved, ReadsTexts = TextCalls.IsMatch(code),
+            ReadsGlyphs = main && code.Contains("glyph", StringComparison.Ordinal), HasLetter = letter && moved, OnBar = onBar,
+            ReadsTexts = TextCalls.IsMatch(code) || LetterCalls.IsMatch(code), ReadsLetters = LetterCalls.IsMatch(code),
         };
     }
 
     delegate void Report(string id, params object[] args);
 
-    static void ParseStage(string value, ref double width, ref double height, ref bool centered, Report problem)
+    static void ParseStage(string value, ref double width, ref double height, ref bool centered, ref bool onBar, Report problem)
     {
-        foreach (var word in value.ToLowerInvariant().Split([' ', '\t', ','], StringSplitOptions.RemoveEmptyEntries))
+        var words = value.ToLowerInvariant().Split([' ', '\t', ','], StringSplitOptions.RemoveEmptyEntries);
+        // Only a stage that goes on into the taskbar may have no height of its own.
+        double least = words.Any(w => w is "bar" or "taskbar") ? 0 : 24;
+        foreach (var word in words)
         {
             if (word is "center" or "centre" or "middle") centered = true;
             else if (word == "player") centered = false;
+            else if (word is "bar" or "taskbar") onBar = true;
             else if (word.IndexOf('x') is var x and > 0)
             {
                 var (w, h) = (word[..x], word[(x + 1)..]);
                 if (w == "full") width = FullWidth;
                 else if (Number(w) is { } n) width = Math.Clamp(n, 200, 1920);
                 else problem("LyrSkin_Unknown", word, "stage: 900x120 center");
-                if (Number(h) is { } m) height = Math.Clamp(m, 24, 240);
+                if (Number(h) is { } m) height = Math.Clamp(m, least, 240);
                 else problem("LyrSkin_Unknown", word, "stage: 900x120 center");
             }
             else problem("LyrSkin_Unknown", word, "stage: 900x120 center");
@@ -367,7 +388,7 @@ public sealed record LyricSkinSpec(double Width, double Height, bool Centered, I
             switch (key)
             {
                 case "x": spec = spec with { X = Num(0, 0.5, -1, 2) }; break;
-                case "y": spec = spec with { Y = Num(0, 0, -200, 400) }; break;
+                case "y": spec = spec with { Y = v.Equals("bar", StringComparison.OrdinalIgnoreCase) ? LyricSkinSpec.BarMiddle : Num(0, 0, -200, 400) }; break;
                 case "align": spec = spec with { Align = Pick(0, ("left", -1), ("center", 0), ("right", 1)) }; break;
                 case "size": spec = spec with { Size = Num(0, 32, 6, 200) }; break;
                 case "width": spec = spec with { Width = Num(0, 0.94, 0.05, 1920) }; break;

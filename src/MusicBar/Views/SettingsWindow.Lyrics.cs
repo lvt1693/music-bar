@@ -47,6 +47,7 @@ public partial class SettingsWindow
     AboveStyles.Entry? _staged;
     Canvas _stageStrip = null!;
     StackPanel _stageSong = null!;
+    Border _stageCover = null!;
     TaskbarLine _stageLine = null!;
     TextBlock _stageLabel = null!;
     Grid _stageFrame = null!;
@@ -99,7 +100,7 @@ public partial class SettingsWindow
 
         // The player, where the lyrics are on the taskbar: the line when no style is above it, else the song.
         var player = new Grid { Width = PlayerRight - PlayerLeft, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(PlayerLeft, 0, 0, 0) };
-        player.Children.Add(Cover(32, 6));
+        player.Children.Add(_stageCover = Cover(32, 6));
         _stageSong = new StackPanel { Margin = new Thickness(44, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         _stageSong.Children.Add(new TextBlock { Text = Loc.T("LyrDemo_Title"), FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White });
         _stageSong.Children.Add(new TextBlock { Text = Loc.T("LyrDemo_Artist"), FontSize = 12, Foreground = Brushes.White, Opacity = 0.6 });
@@ -156,7 +157,9 @@ public partial class SettingsWindow
         double width = Math.Clamp(Math.Max(view.Strip.Width + 80, (view.Strip.Height + SceneBar + 16) * Aspect), 640, SceneWidth);
         // Nearly the whole width anyway: the whole screen, so the taskbar isn't cut off at its clock.
         if (width > SceneWidth * 0.85) width = SceneWidth;
-        if (view.Centered) return (width, (SceneWidth - width) / 2);
+        // One that goes down into the taskbar is where the player leaves it room, centred or not.
+        if (view.Centered && view is not LyricsSkinView { OnBar: true }) return (width, (SceneWidth - width) / 2);
+        if (view is LyricsSkinView { OnlyOnBar: true }) return (width, SceneWidth - width);
         // Over the player: to the screen's right end (the player and the clock in view), but never past the strip's
         // left end (a strip wider than the player hangs off to the left of it).
         double stripLeft = PlayerRight - Math.Min(view.Strip.Width, SceneWidth);
@@ -191,6 +194,7 @@ public partial class SettingsWindow
         bool onBar = entry.Make == null;
         _stageLine.Visibility = onBar ? Visibility.Visible : Visibility.Collapsed;
         _stageSong.Visibility = onBar ? Visibility.Collapsed : Visibility.Visible;
+        _stageCover.HorizontalAlignment = HorizontalAlignment.Left;
         if (onBar)
         {
             (_camToWidth, _camToLeft) = CameraFor(entry, null);
@@ -207,8 +211,19 @@ public partial class SettingsWindow
         double w = Math.Min(view.Strip.Width, SceneWidth), h = view.Strip.Height;
         el.Width = w;
         el.Height = h;
-        double left = view.Centered ? (SceneWidth - w) / 2 : PlayerRight - w;
-        Canvas.SetLeft(el, Math.Clamp(left, 0, SceneWidth - w));
+        double left = Math.Clamp(view.Centered ? (SceneWidth - w) / 2 : PlayerRight - w, 0, SceneWidth - w);
+        if (view is LyricsSkinView { OnBar: true } skin)
+        {
+            // It goes on down into the taskbar, where the song's name was: the cover steps aside to the player's far end.
+            const double from = PlayerLeft - 10, to = PlayerRight - 42;
+            _stageSong.Visibility = Visibility.Collapsed;
+            _stageCover.HorizontalAlignment = HorizontalAlignment.Right;
+            if (skin.OnlyOnBar) el.Width = w = Math.Min(w, to - from);
+            left = to - w;
+            skin.SetBar(SceneBar, Math.Max(0, from - left), w);
+            el.Height = h + skin.BarPart;
+        }
+        Canvas.SetLeft(el, left);
         Canvas.SetTop(el, SceneHeight - SceneBar - h);
         _stageStrip.Children.Add(el);
         (_camToWidth, _camToLeft) = CameraFor(entry, view);
@@ -384,7 +399,7 @@ public partial class SettingsWindow
         {
             DressPreview(view);
             AboveStyles.Apply(view, _s, _demoAccent);
-            t.Close = new LyricsCloseUp(skin, SceneWidth) { Margin = new Thickness(0, 4, 0, 10) };
+            t.Close = new LyricsCloseUp(skin, SceneWidth) { Margin = new Thickness(0, 4, 0, skin.OnBar ? 0 : 10) };
             t.Screen.Children.Add(t.Close);
             return;
         }
@@ -482,7 +497,7 @@ public partial class SettingsWindow
     static readonly Brush TileIdle = Frozen(new SolidColorBrush(Color.FromArgb(0x0D, 255, 255, 255)));
     static readonly Brush TileHover = Frozen(new SolidColorBrush(Color.FromArgb(0x18, 255, 255, 255)));
     static readonly Brush TileFrame = Frozen(new SolidColorBrush(Color.FromArgb(0x14, 255, 255, 255)));
-    static readonly Brush TaskbarBrush = Frozen(new SolidColorBrush(Color.FromArgb(0xF2, 0x1C, 0x1C, 0x21)));
+    internal static readonly Brush TaskbarBrush = Frozen(new SolidColorBrush(Color.FromArgb(0xF2, 0x1C, 0x1C, 0x21)));
     static readonly Brush Hairline = Frozen(new SolidColorBrush(Color.FromArgb(0x22, 255, 255, 255)));
 
     /// <summary>A dark desktop with a soft blue glow up right and the app's coral down left.</summary>
